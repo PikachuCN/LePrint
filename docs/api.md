@@ -638,7 +638,7 @@ Content-Type: application/json
 
 ## POST /print/jobs
 
-创建打印任务。当前版本会同步渲染位图并通过 Windows GDI 发送到指定打印机；后续任务队列里程碑会改为异步队列、进度推送和历史记录。
+创建打印任务。当前版本会先写入内存任务队列并立即返回 `queued`，后台执行渲染、BitmapOps 和 Windows GDI 打印；进度会通过 WebSocket 推送并写入历史记录。
 
 请求示例：
 
@@ -674,7 +674,7 @@ Content-Type: application/json
 ```json
 {
   "jobId": "job_1788888888888",
-  "status": "completed",
+  "status": "queued",
   "totalItems": 1,
   "copies": 1
 }
@@ -682,7 +682,7 @@ Content-Type: application/json
 
 ## GET /print/jobs/{jobId}
 
-查询打印任务状态。当前直投版本返回保守状态，后续会接入真实队列状态。
+查询打印任务状态。运行中的任务优先读取内存队列；任务完成、失败或取消后读取 SQLite 中的最终记录。
 
 请求示例：
 
@@ -696,13 +696,35 @@ Host: 127.0.0.1:17888
 ```json
 {
   "jobId": "job_1788888888888",
-  "status": "completed"
+  "status": "printing",
+  "progress": {
+    "rendered": 1,
+    "printed": 0,
+    "total": 2
+  },
+  "printerName": "Microsoft Print to PDF",
+  "createdAt": "2026-05-10T16:30:00+08:00",
+  "updatedAt": "2026-05-10T16:30:02+08:00",
+  "message": null
 }
 ```
 
 ## DELETE /print/jobs/{jobId}
 
-取消打印任务。当前 Windows GDI 直投版本还不能可靠取消已提交任务，接口会返回中文错误；后续队列里程碑会补齐取消逻辑。
+取消打印任务。队列中的任务会被标记为 `cancelled`，后台 worker 会在每个标签渲染或打印之间检查取消标记并停止后续数据。已经提交给 Windows spooler 的单页 GDI 任务仍受驱动限制，不能保证立刻中断。
+
+请求示例：
+
+```http
+DELETE /api/v1/print/jobs/job_1788888888888 HTTP/1.1
+Host: 127.0.0.1:17888
+```
+
+成功响应：
+
+```http
+HTTP/1.1 204 No Content
+```
 
 ## GET /print/history
 

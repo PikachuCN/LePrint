@@ -32,18 +32,20 @@ Template/Data → HTML → WebView2 隐藏渲染 → Bitmap 位图 → 旋转/�
 
 当前版本已实现第一版 GDI 位图打印：
 
-1. 根据打印机名调用 `CreateDCW`。
-2. 使用 `StartDocW` 创建打印文档。
-3. 对每份副本调用 `StartPage`。
-4. 将 RGBA 位图转换为 BGRA DIB。
-5. 使用 `StretchDIBits` 绘制到打印 DC。
-6. 调用 `EndPage` 和 `EndDoc` 完成任务。
+1. `POST /print/jobs` 写入内存任务队列并立即返回 `queued`。
+2. 后台 worker 根据打印机名调用 `CreateDCW`。
+3. 使用 `StartDocW` 创建打印文档。
+4. 对每份副本调用 `StartPage`。
+5. 将 RGBA 位图转换为 BGRA DIB。
+6. 使用 `StretchDIBits` 绘制到打印 DC。
+7. 调用 `EndPage` 和 `EndDoc` 完成任务。
+8. 通过 WebSocket 推送 `queued`、`rendering`、`spooling`、`printing`、`completed`、`failed` 或 `cancelled`。
 
 当前限制：
 
 - 暂未设置自定义纸张 `DEVMODE`。
-- 暂未接入真实队列进度。
-- 暂未实现可靠取消已进入 Windows spooler 的任务。
+- 队列进度按每张标签的渲染和提交情况估算，不代表驱动真实百分比。
+- 已经提交给 Windows spooler 的单页 GDI 任务仍不能保证立刻取消。
 - HTML 模板打印仍等待隐藏 WebView2 捕获里程碑补齐真实渲染。
 
 后续 Milestone 10 会把最终预览和打印前位图捕获切换为隐藏 WebView2：

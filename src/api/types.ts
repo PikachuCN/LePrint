@@ -142,6 +142,20 @@ export interface PrintHistoryItem {
   createdAt: string;
 }
 
+export interface PrintJobStatusResponse {
+  jobId: string;
+  status: PrintJobStatus;
+  progress: {
+    rendered: number;
+    printed: number;
+    total: number;
+  };
+  printerName?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  message?: string;
+}
+
 export interface PrintHistoryResponse {
   items: PrintHistoryItem[];
   page: number;

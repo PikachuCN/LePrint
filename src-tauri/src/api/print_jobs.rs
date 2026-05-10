@@ -76,6 +76,19 @@ pub struct CreatePrintJobResponse {
 pub struct PrintJobStatusResponse {
     pub job_id: String,
     pub status: PrintJobStatus,
+    pub progress: PrintProgressResponse,
+    pub printer_name: Option<String>,
+    pub created_at: Option<String>,
+    pub updated_at: Option<String>,
+    pub message: Option<String>,
+}
+
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrintProgressResponse {
+    pub rendered: usize,
+    pub printed: usize,
+    pub total: usize,
 }
 
 pub async fn create(
@@ -90,32 +103,112 @@ pub async fn create(
         request.data.clone()
     };
     let job_id = format!("job_{}", Utc::now().timestamp_millis());
-    let backend = WindowsPrinterBackend;
     let created_at = Utc::now().to_rfc3339();
     let request_json = serde_json::to_string(&request)
         .map_err(|error| error_response(StatusCode::BAD_REQUEST, error.to_string()))?;
-    let mut rendered_items = 0;
-    let mut printed_items = 0;
-    let mut status = PrintJobStatus::Completed;
-    let mut error_json = None;
+    state
+        .database
+        .insert_print_job(&StoredPrintJob {
+            id: job_id.clone(),
+            printer_name: request.printer_name.clone(),
+            status: PrintJobStatus::Queued,
+            total_items: items.len(),
+            rendered_items: 0,
+            printed_items: 0,
+            copies: request.copies.max(1),
+            request_json: request_json.clone(),
+            error_json: None,
+            created_at: created_at.clone(),
+            updated_at: created_at,
+        })
+        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    state
+        .job_queue
+        .insert(job_id.clone(), request.printer_name.clone(), items.len());
+    let total_items = items.len();
+    let copies = request.copies.max(1);
 
     publish_event(
         &state,
         &job_id,
-        PrintJobStatus::Rendering,
+        PrintJobStatus::Queued,
         0,
         0,
         items.len(),
         None,
     );
 
+    let worker_state = state.clone();
+    let worker_job_id = job_id.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        run_print_job(
+            worker_state,
+            worker_job_id,
+            request,
+            template,
+            items,
+            request_json,
+        );
+    });
+
+    Ok(Json(CreatePrintJobResponse {
+        job_id,
+        status: PrintJobStatus::Queued,
+        total_items,
+        copies,
+    }))
+}
+
+fn run_print_job(
+    state: ApiState,
+    job_id: String,
+    request: CreatePrintJobRequest,
+    template: LabelTemplate,
+    items: Vec<Value>,
+    request_json: String,
+) {
+    let backend = WindowsPrinterBackend;
+    let created_at = Utc::now().to_rfc3339();
+    let mut rendered_items = 0;
+    let mut printed_items = 0;
+    let mut status = PrintJobStatus::Completed;
+    let mut error_json = None;
+
+    update_job(
+        &state,
+        &job_id,
+        PrintJobStatus::Rendering,
+        rendered_items,
+        printed_items,
+        None,
+    );
+
     for (index, data) in items.iter().enumerate() {
+        if state.job_queue.is_cancel_requested(&job_id) {
+            status = PrintJobStatus::Cancelled;
+            error_json = Some(json!({ "message": "打印任务已取消" }).to_string());
+            break;
+        }
+
         let print_result = (|| {
             let _html =
                 html_builder::build_label_html(&template, data, request.options.debug_grid)?;
             let bitmap = render_preview_bitmap(&template, data, false)?;
             let bitmap = transform_bitmap(&bitmap, &bitmap_options(&request.options))?;
             rendered_items += 1;
+            update_job(
+                &state,
+                &job_id,
+                PrintJobStatus::Spooling,
+                rendered_items,
+                printed_items,
+                None,
+            );
+
+            if state.job_queue.is_cancel_requested(&job_id) {
+                return Err("打印任务已取消".to_string());
+            }
+
             backend.print_bitmap(PrintBitmapJob {
                 job_id: format!("{job_id}_{index}"),
                 printer_name: request.printer_name.clone(),
@@ -124,28 +217,30 @@ pub async fn create(
                 copies: request.copies.max(1),
             })?;
             printed_items += 1;
-            publish_event(
+            update_job(
                 &state,
                 &job_id,
                 PrintJobStatus::Printing,
                 rendered_items,
                 printed_items,
-                items.len(),
                 None,
             );
             Ok::<(), String>(())
         })();
 
         if let Err(error) = print_result {
-            status = PrintJobStatus::Failed;
+            status = if state.job_queue.is_cancel_requested(&job_id) {
+                PrintJobStatus::Cancelled
+            } else {
+                PrintJobStatus::Failed
+            };
             error_json = Some(json!({ "message": error }).to_string());
-            publish_event(
+            update_job(
                 &state,
                 &job_id,
-                PrintJobStatus::Failed,
+                status.clone(),
                 rendered_items,
                 printed_items,
-                items.len(),
                 error_json.clone(),
             );
             break;
@@ -167,52 +262,97 @@ pub async fn create(
             created_at: created_at.clone(),
             updated_at: Utc::now().to_rfc3339(),
         })
-        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+        .ok();
 
-    if let Some(error_json) = error_json {
-        return Err(error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            error_json,
-        ));
+    if status == PrintJobStatus::Completed {
+        update_job(
+            &state,
+            &job_id,
+            PrintJobStatus::Completed,
+            rendered_items,
+            printed_items,
+            None,
+        );
     }
 
-    publish_event(
-        &state,
-        &job_id,
-        PrintJobStatus::Completed,
-        rendered_items,
-        printed_items,
-        items.len(),
-        None,
-    );
-
-    Ok(Json(CreatePrintJobResponse {
-        job_id,
-        status,
-        total_items: items.len(),
-        copies: request.copies.max(1),
-    }))
+    state.job_queue.remove_finished(&job_id);
 }
 
 pub async fn get(
     State(state): State<ApiState>,
     Path(job_id): Path<String>,
 ) -> Result<Json<PrintJobStatusResponse>, Response> {
+    if let Some(job) = state.job_queue.get(&job_id) {
+        return Ok(Json(PrintJobStatusResponse {
+            job_id,
+            status: job.status,
+            progress: PrintProgressResponse {
+                rendered: job.rendered,
+                printed: job.printed,
+                total: job.total,
+            },
+            printer_name: Some(job.printer_name),
+            created_at: Some(job.created_at),
+            updated_at: Some(job.updated_at),
+            message: job.message,
+        }));
+    }
+
     let status = state
         .database
         .get_print_job(&job_id)
         .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
-        .map(|job| job.status)
+        .map(|job| {
+            let response = PrintJobStatusResponse {
+                job_id: job.id,
+                status: job.status,
+                progress: PrintProgressResponse {
+                    rendered: job.rendered_items,
+                    printed: job.printed_items,
+                    total: job.total_items,
+                },
+                printer_name: Some(job.printer_name),
+                created_at: Some(job.created_at),
+                updated_at: Some(job.updated_at),
+                message: job.error_json,
+            };
+            Json(response)
+        })
         .unwrap_or_else(|| {
             let backend = WindowsPrinterBackend;
-            backend
+            let status = backend
                 .get_job_status(&job_id)
-                .unwrap_or(PrintJobStatus::Completed)
+                .unwrap_or(PrintJobStatus::Completed);
+            Json(PrintJobStatusResponse {
+                job_id: job_id.clone(),
+                status,
+                progress: PrintProgressResponse::default(),
+                printer_name: None,
+                created_at: None,
+                updated_at: None,
+                message: None,
+            })
         });
-    Ok(Json(PrintJobStatusResponse { job_id, status }))
+    Ok(status)
 }
 
-pub async fn cancel(Path(job_id): Path<String>) -> Result<StatusCode, Response> {
+pub async fn cancel(
+    State(state): State<ApiState>,
+    Path(job_id): Path<String>,
+) -> Result<StatusCode, Response> {
+    if let Some(job) = state.job_queue.request_cancel(&job_id) {
+        publish_event(
+            &state,
+            &job_id,
+            PrintJobStatus::Cancelled,
+            job.rendered,
+            job.printed,
+            job.total,
+            Some("用户请求取消打印任务".to_string()),
+        );
+        return Ok(StatusCode::NO_CONTENT);
+    }
+
     let backend = WindowsPrinterBackend;
     backend
         .cancel_job(&job_id)
@@ -289,6 +429,22 @@ fn error_response(status: StatusCode, message: String) -> Response {
 
 fn default_copies() -> u32 {
     1
+}
+
+fn update_job(
+    state: &ApiState,
+    job_id: &str,
+    status: PrintJobStatus,
+    rendered: usize,
+    printed: usize,
+    message: Option<String>,
+) {
+    let total = state
+        .job_queue
+        .update(job_id, status.clone(), rendered, printed, message.clone())
+        .map(|job| job.total)
+        .unwrap_or(0);
+    publish_event(state, job_id, status, rendered, printed, total, message);
 }
 
 fn publish_event(
