@@ -85,6 +85,18 @@ export async function importTemplates(
   return response.json() as Promise<TemplateImportResponse>;
 }
 
+export async function createTemplate(template: LabelTemplate): Promise<LabelTemplate> {
+  const response = await fetch(`${baseUrl}/templates`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(template),
+  });
+  if (!response.ok) {
+    throw new Error(`新建模板失败：${response.status}`);
+  }
+  return response.json() as Promise<LabelTemplate>;
+}
+
 export async function getUrlSchemeStatus(): Promise<UrlSchemeStatus> {
   const response = await fetch(`${baseUrl}/service/url-scheme`);
   if (!response.ok) {
@@ -123,6 +135,15 @@ export async function saveTemplate(template: LabelTemplate): Promise<LabelTempla
     throw new Error(`保存模板失败：${response.status}`);
   }
   return response.json() as Promise<LabelTemplate>;
+}
+
+export async function deleteTemplate(templateId: string): Promise<void> {
+  const response = await fetch(`${baseUrl}/templates/${encodeURIComponent(templateId)}`, {
+    method: 'DELETE',
+  });
+  if (!response.ok) {
+    throw new Error(`删除模板失败：${response.status}`);
+  }
 }
 
 export async function previewTemplate(

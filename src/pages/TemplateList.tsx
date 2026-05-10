@@ -1,18 +1,59 @@
-import { Button, Empty, Message, Space, Table, Tag, Typography } from '@arco-design/web-react';
-import { IconDownload, IconRefresh, IconUpload } from '@arco-design/web-react/icon';
+import {
+  Button,
+  Empty,
+  Form,
+  Grid,
+  Input,
+  InputNumber,
+  Message,
+  Modal,
+  Popconfirm,
+  Select,
+  Space,
+  Table,
+  Tag,
+  Typography,
+} from '@arco-design/web-react';
+import {
+  IconCopy,
+  IconDelete,
+  IconDownload,
+  IconPlus,
+  IconRefresh,
+  IconUpload,
+} from '@arco-design/web-react/icon';
 import type { ChangeEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { exportTemplate, exportTemplates, getTemplates, importTemplates } from '../api/client';
+import {
+  createTemplate,
+  deleteTemplate,
+  exportTemplate,
+  exportTemplates,
+  getTemplates,
+  importTemplates,
+} from '../api/client';
 import type { LabelTemplate } from '../api/types';
 
 const { Paragraph } = Typography;
+
+interface TemplateFormValue {
+  id: string;
+  name: string;
+  widthMm: number;
+  heightMm: number;
+  dpi: 203 | 300 | 600;
+}
 
 export function TemplateList() {
   const [items, setItems] = useState<LabelTemplate[]>([]);
   const [loading, setLoading] = useState(false);
   const [importing, setImporting] = useState(false);
-  const [exporting, setExporting] = useState(false);
+  const [exportingId, setExportingId] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState('');
+  const [createVisible, setCreateVisible] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [form] = Form.useForm<TemplateFormValue>();
 
   async function loadTemplates() {
     setLoading(true);
@@ -51,20 +92,20 @@ export function TemplateList() {
   }
 
   async function handleExportAll() {
-    setExporting(true);
+    setExportingId('__all__');
     try {
       const response = await exportTemplates();
       downloadJson(response, 'label-print-templates.json');
-      Message.success('模板已导出');
+      Message.success('全部模板已导出');
     } catch (error) {
       Message.error(error instanceof Error ? error.message : '导出模板失败');
     } finally {
-      setExporting(false);
+      setExportingId('');
     }
   }
 
   async function handleExportOne(templateId: string) {
-    setExporting(true);
+    setExportingId(templateId);
     try {
       const response = await exportTemplate(templateId);
       downloadJson(response, `label-template-${templateId}.json`);
@@ -72,8 +113,71 @@ export function TemplateList() {
     } catch (error) {
       Message.error(error instanceof Error ? error.message : '导出模板失败');
     } finally {
-      setExporting(false);
+      setExportingId('');
     }
+  }
+
+  async function handleCreateTemplate() {
+    try {
+      const value = await form.validate();
+      setSaving(true);
+      await createTemplate(createBlankTemplate(value));
+      Message.success('模板已新建');
+      setCreateVisible(false);
+      form.resetFields();
+      await loadTemplates();
+    } catch (error) {
+      if (error instanceof Error) {
+        Message.error(error.message);
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleCopyTemplate(template: LabelTemplate) {
+    setSaving(true);
+    try {
+      const now = new Date().toISOString();
+      const nextId = uniqueTemplateId(`${template.id}-copy`, items);
+      await createTemplate({
+        ...cloneTemplate(template),
+        id: nextId,
+        name: `${template.name} 副本`,
+        createdAt: now,
+        updatedAt: now,
+      });
+      Message.success('模板副本已创建');
+      await loadTemplates();
+    } catch (error) {
+      Message.error(error instanceof Error ? error.message : '复制模板失败');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDeleteTemplate(templateId: string) {
+    setDeletingId(templateId);
+    try {
+      await deleteTemplate(templateId);
+      Message.success('模板已删除');
+      await loadTemplates();
+    } catch (error) {
+      Message.error(error instanceof Error ? error.message : '删除模板失败');
+    } finally {
+      setDeletingId('');
+    }
+  }
+
+  function openCreateModal() {
+    form.setFieldsValue({
+      id: `label-${Date.now()}`,
+      name: '新标签模板',
+      widthMm: 50,
+      heightMm: 30,
+      dpi: 203,
+    });
+    setCreateVisible(true);
   }
 
   useEffect(() => {
@@ -82,7 +186,10 @@ export function TemplateList() {
 
   return (
     <Space direction="vertical" className="page-stack">
-      <Space>
+      <Space wrap>
+        <Button type="primary" icon={<IconPlus />} onClick={openCreateModal}>
+          新建模板
+        </Button>
         <Button icon={<IconRefresh />} loading={loading} onClick={loadTemplates}>
           刷新模板
         </Button>
@@ -95,7 +202,7 @@ export function TemplateList() {
         </Button>
         <Button
           icon={<IconDownload />}
-          loading={exporting}
+          loading={exportingId === '__all__'}
           disabled={items.length === 0}
           onClick={handleExportAll}
         >
@@ -143,21 +250,126 @@ export function TemplateList() {
           { title: '更新时间', dataIndex: 'updatedAt' },
           {
             title: '操作',
+            width: 260,
             render: (_, record) => (
-              <Button
-                size="mini"
-                icon={<IconDownload />}
-                loading={exporting}
-                onClick={() => void handleExportOne(record.id)}
-              >
-                导出
-              </Button>
+              <Space wrap>
+                <Button
+                  size="mini"
+                  icon={<IconDownload />}
+                  loading={exportingId === record.id}
+                  onClick={() => void handleExportOne(record.id)}
+                >
+                  导出
+                </Button>
+                <Button
+                  size="mini"
+                  icon={<IconCopy />}
+                  loading={saving}
+                  onClick={() => void handleCopyTemplate(record)}
+                >
+                  复制
+                </Button>
+                <Popconfirm
+                  title={`确认删除模板「${record.name}」？`}
+                  content="删除后不可恢复，正在使用该模板的打印请求会失败。"
+                  okText="删除"
+                  cancelText="取消"
+                  onOk={() => handleDeleteTemplate(record.id)}
+                >
+                  <Button
+                    size="mini"
+                    status="danger"
+                    icon={<IconDelete />}
+                    loading={deletingId === record.id}
+                  >
+                    删除
+                  </Button>
+                </Popconfirm>
+              </Space>
             ),
           },
         ]}
       />
+      <Modal
+        title="新建模板"
+        visible={createVisible}
+        confirmLoading={saving}
+        onCancel={() => setCreateVisible(false)}
+        onOk={() => void handleCreateTemplate()}
+      >
+        <Form form={form} layout="vertical">
+          <Form.Item
+            field="id"
+            label="模板 ID"
+            rules={[
+              { required: true, message: '请输入模板 ID' },
+              {
+                validator: (value, callback) => {
+                  if (!/^[a-zA-Z0-9_-]+$/.test(String(value ?? ''))) {
+                    callback('模板 ID 只能包含字母、数字、下划线和短横线');
+                    return;
+                  }
+                  if (items.some((item) => item.id === value)) {
+                    callback('模板 ID 已存在');
+                  }
+                },
+              },
+            ]}
+          >
+            <Input placeholder="asset-50x30" />
+          </Form.Item>
+          <Form.Item field="name" label="模板名称" rules={[{ required: true, message: '请输入模板名称' }]}>
+            <Input placeholder="固定资产标签 50x30" />
+          </Form.Item>
+          <Grid.Row gutter={12}>
+            <Grid.Col span={8}>
+              <Form.Item field="widthMm" label="宽度 mm" rules={[{ required: true, message: '请输入宽度' }]}>
+                <InputNumber min={10} precision={2} />
+              </Form.Item>
+            </Grid.Col>
+            <Grid.Col span={8}>
+              <Form.Item field="heightMm" label="高度 mm" rules={[{ required: true, message: '请输入高度' }]}>
+                <InputNumber min={10} precision={2} />
+              </Form.Item>
+            </Grid.Col>
+            <Grid.Col span={8}>
+              <Form.Item field="dpi" label="DPI" rules={[{ required: true, message: '请选择 DPI' }]}>
+                <Select>
+                  <Select.Option value={203}>203</Select.Option>
+                  <Select.Option value={300}>300</Select.Option>
+                  <Select.Option value={600}>600</Select.Option>
+                </Select>
+              </Form.Item>
+            </Grid.Col>
+          </Grid.Row>
+        </Form>
+      </Modal>
     </Space>
   );
+}
+
+function createBlankTemplate(value: TemplateFormValue): LabelTemplate {
+  const now = new Date().toISOString();
+  return {
+    id: value.id.trim(),
+    name: value.name.trim(),
+    mode: 'structured',
+    version: 1,
+    size: {
+      widthMm: Number(value.widthMm),
+      heightMm: Number(value.heightMm),
+      dpi: value.dpi,
+    },
+    layout: {
+      rotation: 0,
+      mirrorX: false,
+      mirrorY: false,
+    },
+    params: [],
+    components: [],
+    createdAt: now,
+    updatedAt: now,
+  };
 }
 
 function extractTemplates(payload: unknown): LabelTemplate[] {
@@ -172,6 +384,24 @@ function extractTemplates(payload: unknown): LabelTemplate[] {
   }
 
   throw new Error('导入文件必须是模板对象、模板数组或包含 templates 的模板包');
+}
+
+function cloneTemplate(template: LabelTemplate): LabelTemplate {
+  return JSON.parse(JSON.stringify(template)) as LabelTemplate;
+}
+
+function uniqueTemplateId(baseId: string, templates: LabelTemplate[]) {
+  let candidate = sanitizeTemplateId(baseId);
+  let index = 2;
+  while (templates.some((template) => template.id === candidate)) {
+    candidate = `${sanitizeTemplateId(baseId)}-${index}`;
+    index += 1;
+  }
+  return candidate;
+}
+
+function sanitizeTemplateId(value: string) {
+  return value.replace(/[^a-zA-Z0-9_-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '') || `label-${Date.now()}`;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
