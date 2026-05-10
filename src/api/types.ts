@@ -130,6 +130,10 @@ export interface TemplatePreviewRequest {
     scaleY?: number;
     offsetXmm?: number;
     offsetYmm?: number;
+    paper?: {
+      widthMm: number;
+      heightMm: number;
+    };
     crop?: {
       xPx: number;
       yPx: number;

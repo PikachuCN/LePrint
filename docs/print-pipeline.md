@@ -26,6 +26,15 @@ Template/Data → HTML → WebView2 隐藏渲染 → Bitmap 位图 → 旋转/�
 - `crop`
 - `debugGrid`
 
+模板尺寸和纸张尺寸必须分离。模板负责生成源标签位图，`options.paper` 负责生成最终输出纸张位图。当前 BitmapOps 的处理顺序是：
+
+1. 按模板 `size.widthMm / size.heightMm / size.dpi` 渲染源标签位图。
+2. 对源标签位图执行 `crop`、`mirrorX`、`mirrorY`、`rotation`、`scaleX`、`scaleY`。
+3. 如果请求包含 `options.paper`，按纸张毫米尺寸和 DPI 创建白底纸张位图。
+4. 按 `offsetXmm / offsetYmm` 把处理后的标签图贴放到纸张位图。
+5. 在最终位图上绘制 `debugGrid`。
+6. 预览、导出最终 PNG 和 GDI 打印都使用这张最终位图。
+
 调试页已接入最终 PNG 导出能力。`POST /api/v1/templates/render/export` 会把当前渲染结果写入 `%TEMP%/LabelPrintServer/`，同时返回 `dataUrl`，便于对比预览图、最终位图和实际打印输出。
 
 ## Windows GDI 打印
@@ -36,7 +45,7 @@ Template/Data → HTML → WebView2 隐藏渲染 → Bitmap 位图 → 旋转/�
 2. 后台 worker 进入 `rendering` 状态。
 3. 渲染阶段通过全局 `RenderLimiter` 限流，默认同一时间只允许一个标签执行 HTML 构建、位图渲染和 BitmapOps。
 4. 渲染完成后释放限流许可，随后进入 `spooling`。
-5. 如果请求包含 `options.paper`，先把毫米尺寸换算为 Windows `DEVMODE` 使用的 0.1mm，并通过 `DMPAPER_USER`、`dmPaperWidth`、`dmPaperLength` 作为本次打印 DC 的自定义纸张。
+5. 如果请求包含 `options.paper`，BitmapOps 会先生成纸张大小的最终位图；随后把毫米尺寸换算为 Windows `DEVMODE` 使用的 0.1mm，并通过 `DMPAPER_USER`、`dmPaperWidth`、`dmPaperLength` 作为本次打印 DC 的自定义纸张。
 6. 根据打印机名调用 `CreateDCW`。
 7. 使用 `StartDocW` 创建打印文档。
 8. 对每份副本调用 `StartPage`。
@@ -61,5 +70,5 @@ Template/Data → HTML → WebView2 隐藏渲染 → Bitmap 位图 → 旋转/�
 2. 注入同一份 HtmlBuilder 输出。
 3. 等待 `window.__LABEL_READY__ === true`。
 4. 捕获 PNG / RGBA 位图。
-5. 交给 BitmapOps 做旋转、镜像、缩放和偏移。
+5. 交给 BitmapOps 做旋转、镜像、缩放、偏移并贴放到纸张画布。
 6. 最终通过 Windows GDI 打印。

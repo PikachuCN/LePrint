@@ -16,7 +16,7 @@ use crate::{
     render::{
         bitmap_ops::{
             bitmap_to_png_bytes, bitmap_to_png_data_url, transform_bitmap, Bitmap, BitmapCrop,
-            BitmapTransformOptions,
+            BitmapPaper, BitmapTransformOptions,
         },
         html_builder,
         webview_capture::render_template_bitmap,
@@ -87,6 +87,7 @@ pub struct PreviewRequest {
 pub struct PreviewOptions {
     #[serde(default)]
     pub debug_grid: bool,
+    pub paper: Option<PreviewPaper>,
     pub rotation: Option<u16>,
     pub mirror_x: Option<bool>,
     pub mirror_y: Option<bool>,
@@ -104,6 +105,13 @@ pub struct PreviewCrop {
     pub y_px: u32,
     pub width_px: u32,
     pub height_px: u32,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewPaper {
+    pub width_mm: f64,
+    pub height_mm: f64,
 }
 
 #[derive(Debug, Serialize)]
@@ -424,6 +432,10 @@ fn bitmap_options(options: &PreviewOptions) -> BitmapTransformOptions {
         scale_y: options.scale_y.unwrap_or(1.0),
         offset_x_mm: options.offset_x_mm.unwrap_or(0.0),
         offset_y_mm: options.offset_y_mm.unwrap_or(0.0),
+        paper: options.paper.as_ref().map(|paper| BitmapPaper {
+            width_mm: paper.width_mm,
+            height_mm: paper.height_mm,
+        }),
         crop: options.crop.as_ref().map(|crop| BitmapCrop {
             x_px: crop.x_px,
             y_px: crop.y_px,

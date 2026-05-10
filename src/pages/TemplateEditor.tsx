@@ -46,9 +46,8 @@ import {
   findPaperById,
   findPaperBySize,
   paperLabel,
-  toSupportedDpi,
 } from '../api/printerPaper';
-import type { LabelTemplate, PrinterCapabilities, PrinterInfo, PrinterPaper } from '../api/types';
+import type { LabelTemplate, PrinterCapabilities, PrinterInfo } from '../api/types';
 
 const { Paragraph, Text } = Typography;
 const canvasWidthPx = 560;
@@ -222,12 +221,6 @@ export function TemplateEditor() {
           ? current
           : response.papers[0]?.id ?? fallbackPaper.id,
       );
-      if (activeTemplate) {
-        const nextDpi = toSupportedDpi(response.dpi.x, activeTemplate.size.dpi);
-        if (nextDpi !== activeTemplate.size.dpi) {
-          updateTemplateField('size.dpi', nextDpi);
-        }
-      }
     } catch (error) {
       setPrinterCapabilities(null);
       setSelectedPaperId(fallbackPaper.id);
@@ -308,7 +301,13 @@ export function TemplateEditor() {
       const response = await previewTemplate({
         templateId: activeTemplate.id,
         data,
-        options: { debugGrid: true },
+        options: {
+          debugGrid: true,
+          paper: {
+            widthMm: selectedPaper.widthMm,
+            heightMm: selectedPaper.heightMm,
+          },
+        },
       });
       setPreviewUrl(response.dataUrl);
     } catch (error) {
@@ -367,28 +366,8 @@ export function TemplateEditor() {
     }
   }
 
-  function applyPaperToTemplate(paper: PrinterPaper) {
-    if (!activeTemplate) {
-      return;
-    }
-    const nextDpi = toSupportedDpi(printerCapabilities?.dpi.x, activeTemplate.size.dpi);
-    updateActiveTemplate((template) => ({
-      ...template,
-      size: {
-        ...template.size,
-        widthMm: paper.widthMm,
-        heightMm: paper.heightMm,
-        dpi: nextDpi,
-      },
-    }));
-  }
-
   function handlePaperChange(paperId: string) {
     setSelectedPaperId(paperId);
-    const paper = findPaperById(paperOptions, paperId);
-    if (paper) {
-      applyPaperToTemplate(paper);
-    }
   }
 
   function updateActiveTemplate(updater: (template: LabelTemplate) => LabelTemplate) {
@@ -861,7 +840,7 @@ export function TemplateEditor() {
           </Tabs>
         </Card>
         <Card title="测试数据" className="editor-panel">
-          <Paragraph type="secondary">预览和测试打印会使用当前打印机纸张；切换纸张会同步到模板尺寸。</Paragraph>
+          <Paragraph type="secondary">预览会先按模板尺寸渲染标签，再把标签图贴放到当前打印机纸张上。</Paragraph>
           <Space direction="vertical" className="page-stack" style={{ marginBottom: 12 }}>
             <Select
               value={printerName || undefined}

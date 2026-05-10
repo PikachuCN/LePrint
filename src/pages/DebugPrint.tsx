@@ -20,6 +20,7 @@ import {
   getCalibration,
   getPrinterCapabilities,
   getPrinters,
+  getTemplates,
   previewTemplate,
   saveCalibration,
 } from '../api/client';
@@ -33,6 +34,7 @@ import {
   toSupportedDpi,
 } from '../api/printerPaper';
 import type {
+  LabelTemplate,
   PrinterCalibration,
   PrinterCapabilities,
   PrinterInfo,
@@ -42,14 +44,14 @@ import type {
 const { Paragraph } = Typography;
 const canvasWidthPx = 560;
 const defaultPaper = createFallbackPaper(50, 30);
-const debugComponents = [
-  { id: 'title', xMm: 2, yMm: 2, widthMm: 32, heightMm: 5 },
-  { id: 'assetName', xMm: 2, yMm: 8, widthMm: 32, heightMm: 6 },
-  { id: 'assetCode', xMm: 2, yMm: 15, widthMm: 32, heightMm: 5 },
-  { id: 'department', xMm: 2, yMm: 21, widthMm: 32, heightMm: 5 },
-  { id: 'qr', xMm: 36, yMm: 5, widthMm: 12, heightMm: 12 },
-  { id: 'border', xMm: 0.5, yMm: 0.5, widthMm: 49, heightMm: 29 },
-];
+
+interface DebugComponent {
+  id: string;
+  xMm: number;
+  yMm: number;
+  widthMm: number;
+  heightMm: number;
+}
 
 export function DebugPrint() {
   const [debugGrid, setDebugGrid] = useState(true);
@@ -60,7 +62,10 @@ export function DebugPrint() {
   const [exporting, setExporting] = useState(false);
   const [savingCalibration, setSavingCalibration] = useState(false);
   const [printingCalibration, setPrintingCalibration] = useState(false);
+  const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [printers, setPrinters] = useState<PrinterInfo[]>([]);
+  const [templates, setTemplates] = useState<LabelTemplate[]>([]);
+  const [selectedTemplateId, setSelectedTemplateId] = useState('asset-50x30');
   const [capabilities, setCapabilities] = useState<PrinterCapabilities | null>(null);
   const [selectedPaperId, setSelectedPaperId] = useState(defaultPaper.id);
   const [calibration, setCalibration] = useState<PrinterCalibration>(() =>
@@ -87,9 +92,18 @@ export function DebugPrint() {
       mmToPx,
     };
   }, [selectedPaper]);
+  const selectedTemplate = templates.find((template) => template.id === selectedTemplateId);
+  const debugComponents = useMemo(
+    () =>
+      selectedTemplate?.components
+        .map((component) => normalizeDebugComponent(component))
+        .filter((component): component is DebugComponent => Boolean(component)) ?? [],
+    [selectedTemplate],
+  );
 
   useEffect(() => {
     void loadPrinters();
+    void loadTemplates();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 首次挂载只加载一次打印机列表，后续由打印机选择变更触发能力刷新。
   }, []);
 
@@ -139,6 +153,21 @@ export function DebugPrint() {
     }
   }
 
+  async function loadTemplates() {
+    setLoadingTemplates(true);
+    try {
+      const response = await getTemplates();
+      setTemplates(response.items);
+      if (!response.items.some((template) => template.id === selectedTemplateId)) {
+        setSelectedTemplateId(response.items[0]?.id ?? '');
+      }
+    } catch (error) {
+      Message.error(error instanceof Error ? error.message : '读取模板失败');
+    } finally {
+      setLoadingTemplates(false);
+    }
+  }
+
   async function loadCapabilities(printerName: string) {
     setLoadingCapabilities(true);
     try {
@@ -177,7 +206,7 @@ export function DebugPrint() {
 
   function buildPreviewRequest(): TemplatePreviewRequest {
     return {
-      templateId: 'asset-50x30',
+      templateId: selectedTemplateId,
       data: {
         assetCode: 'FA-2026-0001',
         assetName: 'ThinkPad X1',
@@ -192,6 +221,10 @@ export function DebugPrint() {
         scaleY: calibration.scaleY,
         offsetXmm: calibration.offsetXmm,
         offsetYmm: calibration.offsetYmm,
+        paper: {
+          widthMm: selectedPaper.widthMm,
+          heightMm: selectedPaper.heightMm,
+        },
       },
     };
   }
@@ -278,12 +311,16 @@ export function DebugPrint() {
       Message.warning('请先选择打印机');
       return;
     }
+    if (!selectedTemplateId) {
+      Message.warning('请先选择模板');
+      return;
+    }
 
     setPrintingCalibration(true);
     try {
       const job = await createPrintJob({
         printerName: calibration.printerName,
-        templateId: 'asset-50x30',
+        templateId: selectedTemplateId,
         copies: 1,
         data: [
           {
@@ -318,10 +355,24 @@ export function DebugPrint() {
 
   return (
     <Space direction="vertical" className="page-stack">
-      <Paragraph>当前可生成内置固定资产模板预览 PNG，并导出经过 BitmapOps 处理后的最终 PNG。</Paragraph>
+      <Paragraph>调试页会先按模板自身尺寸渲染标签，再把标签图按校准参数贴放到当前打印机纸张画布上。</Paragraph>
       <Grid.Row gutter={[16, 16]}>
         <Grid.Col xs={24} lg={12}>
           <Form layout="vertical" className="calibration-form">
+            <Form.Item label="模板">
+              <Select
+                value={selectedTemplateId || undefined}
+                placeholder="选择模板"
+                loading={loadingTemplates}
+                onChange={(value) => setSelectedTemplateId(String(value))}
+              >
+                {templates.map((template) => (
+                  <Select.Option key={template.id} value={template.id}>
+                    {template.name}（{template.size.widthMm} x {template.size.heightMm}mm）
+                  </Select.Option>
+                ))}
+              </Select>
+            </Form.Item>
             <Form.Item label="打印机">
               <Select
                 value={calibration.printerName || undefined}
@@ -440,6 +491,9 @@ export function DebugPrint() {
         <Grid.Col xs={24} lg={12}>
           <div className="debug-canvas-panel">
             <Space className="debug-canvas-toolbar" wrap>
+              <Tag color="cyan">
+                模板 {selectedTemplate ? `${selectedTemplate.size.widthMm} x ${selectedTemplate.size.heightMm}mm` : '-'}
+              </Tag>
               <Tag color="blue">纸张 {paperLabel(selectedPaper)}</Tag>
               <Tag color="green">1mm 网格</Tag>
               <Tag color="orange">5mm 加粗</Tag>
@@ -566,4 +620,26 @@ function mmRectStyle(
     width: rect.widthMm * mmToPx,
     height: rect.heightMm * mmToPx,
   };
+}
+
+function normalizeDebugComponent(component: Record<string, unknown>): DebugComponent | null {
+  const id = typeof component.id === 'string' ? component.id : '';
+  const xMm = numberValue(component.xMm);
+  const yMm = numberValue(component.yMm);
+  const widthMm = numberValue(component.widthMm);
+  const heightMm = numberValue(component.heightMm);
+  if (!id || widthMm <= 0 || heightMm <= 0) {
+    return null;
+  }
+  return {
+    id,
+    xMm,
+    yMm,
+    widthMm,
+    heightMm,
+  };
+}
+
+function numberValue(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }

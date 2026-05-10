@@ -21,8 +21,15 @@ pub struct BitmapTransformOptions {
     pub scale_y: f64,
     pub offset_x_mm: f64,
     pub offset_y_mm: f64,
+    pub paper: Option<BitmapPaper>,
     pub crop: Option<BitmapCrop>,
     pub debug_grid: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct BitmapPaper {
+    pub width_mm: f64,
+    pub height_mm: f64,
 }
 
 #[derive(Debug, Clone)]
@@ -43,6 +50,7 @@ impl Default for BitmapTransformOptions {
             scale_y: 1.0,
             offset_x_mm: 0.0,
             offset_y_mm: 0.0,
+            paper: None,
             crop: None,
             debug_grid: false,
         }
@@ -75,7 +83,14 @@ pub fn transform_bitmap(
     {
         current = scale(&current, options.scale_x, options.scale_y)?;
     }
-    if options.offset_x_mm.abs() > f64::EPSILON || options.offset_y_mm.abs() > f64::EPSILON {
+    if let Some(paper) = &options.paper {
+        current = place_on_paper(
+            &current,
+            paper,
+            mm_to_signed_px(options.offset_x_mm, current.dpi_x),
+            mm_to_signed_px(options.offset_y_mm, current.dpi_y),
+        )?;
+    } else if options.offset_x_mm.abs() > f64::EPSILON || options.offset_y_mm.abs() > f64::EPSILON {
         current = offset(
             &current,
             mm_to_signed_px(options.offset_x_mm, current.dpi_x),
@@ -257,6 +272,40 @@ fn offset(bitmap: &Bitmap, offset_x_px: i32, offset_y_px: i32) -> Result<Bitmap,
     Ok(output)
 }
 
+fn place_on_paper(
+    bitmap: &Bitmap,
+    paper: &BitmapPaper,
+    offset_x_px: i32,
+    offset_y_px: i32,
+) -> Result<Bitmap, String> {
+    if paper.width_mm <= 0.0 || paper.height_mm <= 0.0 {
+        return Err("纸张宽高必须大于 0".to_string());
+    }
+
+    let mut output = blank_bitmap(
+        mm_to_px(paper.width_mm, bitmap.dpi_x),
+        mm_to_px(paper.height_mm, bitmap.dpi_y),
+        bitmap.dpi_x,
+        bitmap.dpi_y,
+    );
+
+    for y in 0..bitmap.height_px {
+        for x in 0..bitmap.width_px {
+            let target_x = x as i32 + offset_x_px;
+            let target_y = y as i32 + offset_y_px;
+            if target_x >= 0
+                && target_y >= 0
+                && target_x < output.width_px as i32
+                && target_y < output.height_px as i32
+            {
+                copy_pixel(bitmap, &mut output, x, y, target_x as u32, target_y as u32);
+            }
+        }
+    }
+
+    Ok(output)
+}
+
 fn crop_bitmap(bitmap: &Bitmap, crop: &BitmapCrop) -> Result<Bitmap, String> {
     if crop.width_px == 0 || crop.height_px == 0 {
         return Err("裁剪区域宽高必须大于 0".to_string());
@@ -418,6 +467,30 @@ mod tests {
         .expect("偏移位图失败");
 
         assert_eq!(red_values(&shifted), vec![255, 1, 255, 3, 255, 5]);
+    }
+
+    #[test]
+    fn places_template_bitmap_on_paper_canvas() {
+        let bitmap = sample_bitmap_2x3();
+        let placed = transform_bitmap(
+            &bitmap,
+            &BitmapTransformOptions {
+                paper: Some(BitmapPaper {
+                    width_mm: 101.6,
+                    height_mm: 76.2,
+                }),
+                offset_x_mm: 25.4,
+                ..BitmapTransformOptions::default()
+            },
+        )
+        .expect("贴放到纸张画布失败");
+
+        assert_eq!(placed.width_px, 4);
+        assert_eq!(placed.height_px, 3);
+        assert_eq!(
+            red_values(&placed),
+            vec![255, 1, 2, 255, 255, 3, 4, 255, 255, 5, 6, 255]
+        );
     }
 
     fn sample_bitmap_2x3() -> Bitmap {

@@ -615,6 +615,10 @@ Content-Type: application/json
   },
   "options": {
     "debugGrid": true,
+    "paper": {
+      "widthMm": 60,
+      "heightMm": 40
+    },
     "rotation": 0,
     "mirrorX": false,
     "mirrorY": false,
@@ -631,8 +635,8 @@ Content-Type: application/json
 ```json
 {
   "imageFormat": "png",
-  "widthPx": 400,
-  "heightPx": 240,
+  "widthPx": 480,
+  "heightPx": 320,
   "dataUrl": "data:image/png;base64,..."
 }
 ```
@@ -642,11 +646,11 @@ Content-Type: application/json
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `imageFormat` | string | 当前固定为 `png` |
-| `widthPx` | number | 按模板宽度和 DPI 换算的像素宽度 |
-| `heightPx` | number | 按模板高度和 DPI 换算的像素高度 |
+| `widthPx` | number | 未传 `options.paper` 时为模板像素宽度；传入纸张时为纸张像素宽度 |
+| `heightPx` | number | 未传 `options.paper` 时为模板像素高度；传入纸张时为纸张像素高度 |
 | `dataUrl` | string | 可直接赋给 `<img src>` 的 PNG dataUrl |
 
-`options` 当前支持调试网格、旋转、镜像、缩放、毫米偏移和像素裁剪。后续打印任务会复用同一套 BitmapOps。
+`options` 当前支持调试网格、目标纸张、旋转、镜像、缩放、毫米偏移和像素裁剪。处理顺序是：先按模板自身尺寸渲染标签位图，再对标签位图做裁剪、镜像、旋转、缩放，最后如果传入 `options.paper`，会创建纸张尺寸的白底位图，并按 `offsetXmm / offsetYmm` 把标签图贴放到纸张画布上。打印任务复用同一套 BitmapOps。
 
 ## POST /templates/render/export
 
@@ -670,6 +674,10 @@ Content-Type: application/json
   },
   "options": {
     "debugGrid": true,
+    "paper": {
+      "widthMm": 60,
+      "heightMm": 40
+    },
     "rotation": 0,
     "mirrorX": false,
     "mirrorY": false
@@ -682,8 +690,8 @@ Content-Type: application/json
 ```json
 {
   "imageFormat": "png",
-  "widthPx": 400,
-  "heightPx": 240,
+  "widthPx": 480,
+  "heightPx": 320,
   "fileName": "render-asset-50x30-1788888888888.png",
   "path": "C:\\Users\\tester\\AppData\\Local\\Temp\\LabelPrintServer\\render-asset-50x30-1788888888888.png",
   "dataUrl": "data:image/png;base64,..."
@@ -741,7 +749,7 @@ Content-Type: application/json
 }
 ```
 
-`options.paper` 会作为本次打印任务的目标纸张尺寸传入 Windows GDI。当前实现会在创建打印 DC 时设置临时 `DEVMODE` 自定义纸张宽高，单位由毫米换算为 Windows 要求的 0.1mm。不同打印机驱动对自定义纸张支持差异较大，如果驱动拒绝该尺寸，任务可能返回 GDI 相关错误或仍按驱动默认纸张输出。
+`options.paper` 是本次打印任务的目标纸张尺寸，不会改变模板尺寸。打印链路会先按模板自身 `size` 渲染标签图，再按 `options.paper` 创建最终纸张位图，应用旋转、镜像、缩放和偏移后贴放标签图，最后把纸张大小的最终位图交给 Windows GDI。创建打印 DC 时仍会设置临时 `DEVMODE` 自定义纸张宽高，单位由毫米换算为 Windows 要求的 0.1mm。不同打印机驱动对自定义纸张支持差异较大，如果驱动拒绝该尺寸，任务可能返回 GDI 相关错误或仍按驱动默认纸张输出。
 
 ## GET /print/jobs/{jobId}
 

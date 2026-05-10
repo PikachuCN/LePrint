@@ -17,7 +17,7 @@ use crate::{
         winspool::WindowsPrinterBackend,
     },
     render::{
-        bitmap_ops::{transform_bitmap, BitmapCrop, BitmapTransformOptions},
+        bitmap_ops::{transform_bitmap, BitmapCrop, BitmapPaper, BitmapTransformOptions},
         webview_capture::render_template_bitmap,
     },
     storage::db::StoredPrintJob,
@@ -447,6 +447,10 @@ fn bitmap_options(options: &PrintJobOptions) -> BitmapTransformOptions {
         scale_y: options.scale_y.unwrap_or(1.0),
         offset_x_mm: options.offset_x_mm.unwrap_or(0.0),
         offset_y_mm: options.offset_y_mm.unwrap_or(0.0),
+        paper: options.paper.as_ref().map(|paper| BitmapPaper {
+            width_mm: paper.width_mm,
+            height_mm: paper.height_mm,
+        }),
         crop: options.crop.as_ref().map(|crop| BitmapCrop {
             x_px: crop.x_px,
             y_px: crop.y_px,
