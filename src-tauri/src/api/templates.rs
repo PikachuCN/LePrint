@@ -19,7 +19,7 @@ use crate::{
             BitmapTransformOptions,
         },
         html_builder,
-        webview_capture::render_preview_bitmap,
+        webview_capture::render_template_bitmap,
     },
     template::schema::LabelTemplate,
 };
@@ -367,7 +367,13 @@ async fn render_bitmap_for_request(
 
     let _html = html_builder::build_label_html(&template, &data, request.options.debug_grid)
         .map_err(invalid_template)?;
-    let bitmap = render_preview_bitmap(&template, &data, false).map_err(|message| {
+    let bitmap = render_template_bitmap(
+        &state.app_handle,
+        &template,
+        &data,
+        request.options.debug_grid,
+    )
+    .map_err(|message| {
         error::api_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             ErrorCode::WebviewCaptureFailed,

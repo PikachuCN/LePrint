@@ -40,6 +40,7 @@ pub fn run() {
         .setup(move |app| {
             // 本阶段先启动最小本地 API；后续会在这里接入托盘、配置和 WebView2 检测。
             api::service::spawn_local_api(api::routes::ApiState {
+                app_handle: app.handle().clone(),
                 security: app_config.security.clone(),
                 database: database.clone(),
                 events: events.clone(),

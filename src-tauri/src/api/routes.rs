@@ -20,6 +20,7 @@ use super::{
 
 #[derive(Debug, Clone)]
 pub struct ApiState {
+    pub app_handle: tauri::AppHandle,
     pub security: SecurityConfig,
     pub database: Database,
     pub events: super::websocket::EventSender,

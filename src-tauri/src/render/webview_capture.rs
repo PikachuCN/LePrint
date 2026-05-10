@@ -1,7 +1,23 @@
-use std::{ffi::c_void, mem, ptr};
+#![allow(dead_code)]
 
+use std::{ffi::c_void, io::Cursor, mem, ptr, sync::mpsc, time::Duration};
+
+use image::ImageReader;
 use qrcodegen::{QrCode, QrCodeEcc};
 use serde_json::Value;
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+#[cfg(windows)]
+use webview2_com::{
+    CapturePreviewCompletedHandler, CoTaskMemPWSTR, ExecuteScriptCompletedHandler,
+    Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+};
+#[cfg(windows)]
+use windows::Win32::{
+    Foundation::{HGLOBAL, RECT as WinRect},
+    System::Com::{
+        IStream, StructuredStorage::CreateStreamOnHGlobal, STATFLAG_NONAME, STREAM_SEEK_SET,
+    },
+};
 use windows_sys::Win32::{
     Foundation::{HWND, RECT},
     Graphics::Gdi::{
@@ -25,6 +41,328 @@ use crate::{
         variable,
     },
 };
+
+const RENDER_TIMEOUT: Duration = Duration::from_secs(15);
+const CAPTURE_WINDOW_LABEL: &str = "label-print-hidden-renderer";
+
+pub fn render_template_bitmap(
+    app_handle: &tauri::AppHandle,
+    template: &LabelTemplate,
+    data: &Value,
+    debug_grid: bool,
+) -> Result<Bitmap, String> {
+    let html = crate::render::html_builder::build_label_html(template, data, debug_grid)?;
+    let width_px = mm_to_px(template.size.width_mm, template.size.dpi);
+    let height_px = mm_to_px(template.size.height_mm, template.size.dpi);
+    capture_html_bitmap(app_handle, html, width_px, height_px, template.size.dpi)
+}
+
+fn capture_html_bitmap(
+    app_handle: &tauri::AppHandle,
+    html: String,
+    width_px: u32,
+    height_px: u32,
+    dpi: u32,
+) -> Result<Bitmap, String> {
+    #[cfg(windows)]
+    {
+        capture_html_bitmap_windows(app_handle, html, width_px, height_px, dpi)
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = (app_handle, html, width_px, height_px, dpi);
+        Err("当前平台暂未实现 WebView2 位图捕获".to_string())
+    }
+}
+
+#[cfg(windows)]
+fn capture_html_bitmap_windows(
+    app_handle: &tauri::AppHandle,
+    html: String,
+    width_px: u32,
+    height_px: u32,
+    dpi: u32,
+) -> Result<Bitmap, String> {
+    let (tx, rx) = mpsc::channel();
+    let handle = app_handle.clone();
+    app_handle
+        .run_on_main_thread(move || {
+            start_html_render_on_main_thread(&handle, html, width_px, height_px, tx);
+        })
+        .map_err(|error| format!("调度 WebView2 渲染任务失败：{error}"))?;
+
+    rx.recv_timeout(RENDER_TIMEOUT).map_err(|error| {
+        format!("WEBVIEW_CAPTURE_FAILED: 等待 WebView2 导航启动失败：{error}")
+    })??;
+
+    wait_for_label_ready(app_handle, RENDER_TIMEOUT)?;
+    let png_bytes = capture_preview_png(app_handle)?;
+    png_to_bitmap(&png_bytes, dpi)
+}
+
+#[cfg(windows)]
+fn start_html_render_on_main_thread(
+    app_handle: &tauri::AppHandle,
+    html: String,
+    width_px: u32,
+    height_px: u32,
+    tx: mpsc::Sender<Result<(), String>>,
+) {
+    let window = if let Some(window) = app_handle.get_webview_window(CAPTURE_WINDOW_LABEL) {
+        window
+    } else {
+        let Ok(blank_url) = "about:blank".parse() else {
+            let _ = tx.send(Err("创建 WebView2 空白地址失败".to_string()));
+            return;
+        };
+
+        match WebviewWindowBuilder::new(
+            app_handle,
+            CAPTURE_WINDOW_LABEL,
+            WebviewUrl::External(blank_url),
+        )
+        .title("LabelPrintServer Hidden Renderer")
+        .inner_size(width_px as f64, height_px as f64)
+        .position(-32000.0, -32000.0)
+        .resizable(false)
+        .skip_taskbar(true)
+        .decorations(false)
+        .visible(true)
+        .build()
+        {
+            Ok(window) => window,
+            Err(error) => {
+                let _ = tx.send(Err(format!("创建隐藏 WebView2 渲染窗口失败：{error}")));
+                return;
+            }
+        }
+    };
+
+    if let Err(error) = window.set_size(tauri::Size::Physical(tauri::PhysicalSize {
+        width: width_px,
+        height: height_px,
+    })) {
+        let _ = tx.send(Err(format!("设置 WebView2 渲染视口失败：{error}")));
+        return;
+    }
+
+    let tx_for_handle = tx.clone();
+    if let Err(error) = window.with_webview(move |platform_webview| {
+        let result = (|| {
+            let controller = platform_webview.controller();
+            unsafe {
+                controller
+                    .SetBounds(WinRect {
+                        left: 0,
+                        top: 0,
+                        right: width_px as i32,
+                        bottom: height_px as i32,
+                    })
+                    .map_err(|error| format!("设置 WebView2 控制器尺寸失败：{error}"))?;
+                controller
+                    .SetIsVisible(true)
+                    .map_err(|error| format!("显示 WebView2 控制器失败：{error}"))?;
+                let webview = controller
+                    .CoreWebView2()
+                    .map_err(|error| format!("获取 WebView2 核心对象失败：{error}"))?;
+                let html_wide = CoTaskMemPWSTR::from(html.as_str());
+                webview
+                    .NavigateToString(*html_wide.as_ref().as_pcwstr())
+                    .map_err(|error| format!("注入标签 HTML 失败：{error}"))?;
+            }
+            Ok(())
+        })();
+        let _ = tx_for_handle.send(result);
+    }) {
+        let _ = tx.send(Err(format!("访问 WebView2 句柄失败：{error}")));
+    }
+}
+
+#[cfg(windows)]
+fn wait_for_label_ready(app_handle: &tauri::AppHandle, timeout: Duration) -> Result<(), String> {
+    let deadline = std::time::Instant::now() + timeout;
+
+    loop {
+        if std::time::Instant::now() > deadline {
+            return Err("RENDER_TIMEOUT: 等待 window.__LABEL_READY__ 超时".to_string());
+        }
+
+        if evaluate_label_ready(app_handle)? {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[cfg(windows)]
+fn evaluate_label_ready(app_handle: &tauri::AppHandle) -> Result<bool, String> {
+    let (tx, rx) = mpsc::channel();
+    let handle = app_handle.clone();
+    app_handle
+        .run_on_main_thread(move || {
+            evaluate_label_ready_on_main_thread(&handle, tx);
+        })
+        .map_err(|error| format!("调度 WebView2 ready 检测失败：{error}"))?;
+
+    rx.recv_timeout(Duration::from_secs(1))
+        .map_err(|error| format!("接收 WebView2 ready 检测结果失败：{error}"))?
+}
+
+#[cfg(windows)]
+fn evaluate_label_ready_on_main_thread(
+    app_handle: &tauri::AppHandle,
+    tx: mpsc::Sender<Result<bool, String>>,
+) {
+    let Some(window) = app_handle.get_webview_window(CAPTURE_WINDOW_LABEL) else {
+        let _ = tx.send(Err("隐藏 WebView2 渲染窗口不存在".to_string()));
+        return;
+    };
+
+    let tx_for_handle = tx.clone();
+    if let Err(error) = window.with_webview(move |platform_webview| {
+        let tx_for_callback = tx_for_handle.clone();
+        let result = (|| {
+            let controller = platform_webview.controller();
+            unsafe {
+                let webview = controller
+                    .CoreWebView2()
+                    .map_err(|error| format!("获取 WebView2 核心对象失败：{error}"))?;
+                let script = CoTaskMemPWSTR::from("Boolean(window.__LABEL_READY__)");
+                let handler =
+                    ExecuteScriptCompletedHandler::create(Box::new(move |error_code, result| {
+                        let ready = error_code.is_ok() && result.trim_matches('"') == "true";
+                        let _ = tx_for_callback.send(Ok(ready));
+                        Ok(())
+                    }));
+                webview
+                    .ExecuteScript(*script.as_ref().as_pcwstr(), &handler)
+                    .map_err(|error| format!("执行 WebView2 ready 检测失败：{error}"))?;
+            }
+            Ok::<(), String>(())
+        })();
+        if let Err(error) = result {
+            let _ = tx_for_handle.send(Err(error));
+        }
+    }) {
+        let _ = tx.send(Err(format!("访问 WebView2 句柄失败：{error}")));
+    }
+}
+
+#[cfg(windows)]
+fn capture_preview_png(app_handle: &tauri::AppHandle) -> Result<Vec<u8>, String> {
+    let (tx, rx) = mpsc::channel();
+    let handle = app_handle.clone();
+    app_handle
+        .run_on_main_thread(move || {
+            capture_preview_png_on_main_thread(&handle, tx);
+        })
+        .map_err(|error| format!("调度 WebView2 PNG 捕获失败：{error}"))?;
+
+    rx.recv_timeout(RENDER_TIMEOUT)
+        .map_err(|error| format!("WEBVIEW_CAPTURE_FAILED: 等待 WebView2 PNG 捕获失败：{error}"))?
+}
+
+#[cfg(windows)]
+fn capture_preview_png_on_main_thread(
+    app_handle: &tauri::AppHandle,
+    tx: mpsc::Sender<Result<Vec<u8>, String>>,
+) {
+    let Some(window) = app_handle.get_webview_window(CAPTURE_WINDOW_LABEL) else {
+        let _ = tx.send(Err("隐藏 WebView2 渲染窗口不存在".to_string()));
+        return;
+    };
+
+    let tx_for_handle = tx.clone();
+    if let Err(error) = window.with_webview(move |platform_webview| {
+        let tx_for_callback = tx_for_handle.clone();
+        let result = (|| {
+            let controller = platform_webview.controller();
+            let stream = unsafe { CreateStreamOnHGlobal(HGLOBAL(std::ptr::null_mut()), true) }
+                .map_err(|error| format!("创建 WebView2 PNG 内存流失败：{error}"))?;
+            let stream_for_read = stream.clone();
+            let handler = CapturePreviewCompletedHandler::create(Box::new(move |error_code| {
+                let result = error_code
+                    .map_err(|error| {
+                        format!("WEBVIEW_CAPTURE_FAILED: WebView2 PNG 捕获失败：{error}")
+                    })
+                    .and_then(|()| read_stream_bytes(&stream_for_read));
+                let _ = tx_for_callback.send(result);
+                Ok(())
+            }));
+            unsafe {
+                controller
+                    .CoreWebView2()
+                    .map_err(|error| format!("获取 WebView2 核心对象失败：{error}"))?
+                    .CapturePreview(
+                        COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+                        &stream,
+                        &handler,
+                    )
+                    .map_err(|error| format!("调用 WebView2 CapturePreview 失败：{error}"))?;
+            }
+            Ok::<(), String>(())
+        })();
+        if let Err(error) = result {
+            let _ = tx_for_handle.send(Err(error));
+        }
+    }) {
+        let _ = tx.send(Err(format!("访问 WebView2 句柄失败：{error}")));
+    }
+}
+
+#[cfg(windows)]
+fn read_stream_bytes(stream: &IStream) -> Result<Vec<u8>, String> {
+    let mut stat = Default::default();
+    unsafe {
+        stream
+            .Stat(&mut stat, STATFLAG_NONAME)
+            .map_err(|error| format!("读取 PNG 内存流大小失败：{error}"))?;
+        stream
+            .Seek(0, STREAM_SEEK_SET, None)
+            .map_err(|error| format!("重置 PNG 内存流位置失败：{error}"))?;
+    }
+
+    let mut bytes = vec![0_u8; stat.cbSize as usize];
+    let mut total_read = 0_usize;
+    while total_read < bytes.len() {
+        let mut read = 0_u32;
+        let chunk = (bytes.len() - total_read).min(u32::MAX as usize) as u32;
+        let result = unsafe {
+            stream.Read(
+                bytes[total_read..].as_mut_ptr().cast(),
+                chunk,
+                Some(&mut read),
+            )
+        };
+        if result.is_err() {
+            return Err(format!("读取 PNG 内存流失败：{result:?}"));
+        }
+        if read == 0 {
+            break;
+        }
+        total_read += read as usize;
+    }
+    bytes.truncate(total_read);
+    Ok(bytes)
+}
+
+fn png_to_bitmap(png_bytes: &[u8], dpi: u32) -> Result<Bitmap, String> {
+    let image = ImageReader::new(Cursor::new(png_bytes))
+        .with_guessed_format()
+        .map_err(|error| format!("识别 WebView2 PNG 格式失败：{error}"))?
+        .decode()
+        .map_err(|error| format!("解码 WebView2 PNG 失败：{error}"))?
+        .to_rgba8();
+
+    Ok(Bitmap {
+        width_px: image.width(),
+        height_px: image.height(),
+        dpi_x: dpi,
+        dpi_y: dpi,
+        rgba_bytes: image.into_raw(),
+    })
+}
 
 pub fn render_preview_bitmap(
     template: &LabelTemplate,

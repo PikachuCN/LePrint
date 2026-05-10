@@ -24,6 +24,7 @@
 - 2026-05-10：模板编辑器支持组件拖动、1mm/5mm 磁力对齐和保存布局；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
 - 2026-05-10：模板编辑器新增测试打印入口，可用当前测试 JSON、模板尺寸和打印机名称创建打印任务；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
 - 2026-05-10：模板编辑器新增组件尺寸调整手柄和属性面板毫米精确输入；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
+- 2026-05-10：预览、导出最终 PNG 和打印任务渲染改为隐藏 WebView2 捕获链路，固定视口后等待 `window.__LABEL_READY__`，捕获 PNG 并转 RGBA 位图；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml`、`scripts/build-portable.ps1` 均已执行通过，已生成 `dist/label-print-server.exe`。
 
 ## Milestone 1：仓库与规范
 
@@ -128,12 +129,12 @@
 
 ## Milestone 10：WebView2 位图捕获
 
-- [ ] 隐藏 WebView2 渲染。
-- [ ] 固定视口尺寸。
-- [ ] 等待资源加载完成。
-- [ ] 捕获 PNG。
-- [ ] 转 RGBA 位图。
-- [ ] 支持渲染超时。
+- [x] 隐藏 WebView2 渲染。
+- [x] 固定视口尺寸。
+- [x] 等待资源加载完成。
+- [x] 捕获 PNG。
+- [x] 转 RGBA 位图。
+- [x] 支持渲染超时。
 - [x] 支持导出最终打印 PNG。
 
 提交：`feat(render): capture bitmap from hidden webview2`
