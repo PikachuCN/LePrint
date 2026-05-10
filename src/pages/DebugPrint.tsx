@@ -15,7 +15,13 @@ import {
 import { IconDownload, IconPrinter, IconRefresh, IconSave } from '@arco-design/web-react/icon';
 import type { CSSProperties } from 'react';
 import { useEffect, useState } from 'react';
-import { exportRenderedPng, getCalibration, previewTemplate, saveCalibration } from '../api/client';
+import {
+  createPrintJob,
+  exportRenderedPng,
+  getCalibration,
+  previewTemplate,
+  saveCalibration,
+} from '../api/client';
 import type { PrinterCalibration, TemplatePreviewRequest } from '../api/types';
 
 const { Paragraph } = Typography;
@@ -69,6 +75,7 @@ export function DebugPrint() {
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [savingCalibration, setSavingCalibration] = useState(false);
+  const [printingCalibration, setPrintingCalibration] = useState(false);
   const [calibration, setCalibration] = useState<PrinterCalibration>(defaultCalibration);
 
   useEffect(() => {
@@ -174,6 +181,49 @@ export function DebugPrint() {
       return;
     }
     downloadDataUrl(previewUrl, 'asset-50x30-preview.png');
+  }
+
+  async function printCalibrationPage() {
+    if (!calibration.printerName.trim()) {
+      Message.warning('请先填写打印机名称');
+      return;
+    }
+
+    setPrintingCalibration(true);
+    try {
+      const job = await createPrintJob({
+        printerName: calibration.printerName,
+        templateId: 'asset-50x30',
+        copies: 1,
+        data: [
+          {
+            assetCode: 'CAL-50x30',
+            assetName: '校准测试',
+            department: calibration.paperKey,
+          },
+        ],
+        options: {
+          debugGrid: true,
+          dpi: calibration.dpi,
+          paper: {
+            widthMm: labelSize.widthMm,
+            heightMm: labelSize.heightMm,
+          },
+          rotation: calibration.rotation,
+          mirrorX: calibration.mirrorX,
+          mirrorY: calibration.mirrorY,
+          scaleX: calibration.scaleX,
+          scaleY: calibration.scaleY,
+          offsetXmm: calibration.offsetXmm,
+          offsetYmm: calibration.offsetYmm,
+        },
+      });
+      Message.success(`校准页已提交打印任务：${job.jobId}`);
+    } catch (error) {
+      Message.error(error instanceof Error ? error.message : '提交校准打印失败');
+    } finally {
+      setPrintingCalibration(false);
+    }
   }
 
   return (
@@ -318,7 +368,13 @@ export function DebugPrint() {
         <Button icon={<IconRefresh />} loading={loading} onClick={loadPreview}>
           生成预览
         </Button>
-        <Button icon={<IconPrinter />}>打印校准页</Button>
+        <Button
+          icon={<IconPrinter />}
+          loading={printingCalibration}
+          onClick={() => void printCalibrationPage()}
+        >
+          打印校准页
+        </Button>
         <Button icon={<IconSave />} loading={savingCalibration} onClick={handleSaveCalibration}>
           保存校准
         </Button>

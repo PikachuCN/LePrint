@@ -1,4 +1,5 @@
 import type {
+  CreatePrintJobRequest,
   CreatePrintJobResponse,
   HealthResponse,
   GenerateTemplateRequest,
@@ -190,6 +191,20 @@ export async function reprintHistory(historyId: number): Promise<CreatePrintJobR
   });
   if (!response.ok) {
     throw new Error(`重打任务失败：${response.status}`);
+  }
+  return response.json() as Promise<CreatePrintJobResponse>;
+}
+
+export async function createPrintJob(
+  request: CreatePrintJobRequest,
+): Promise<CreatePrintJobResponse> {
+  const response = await fetch(`${baseUrl}/print/jobs`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+  if (!response.ok) {
+    throw new Error(`创建打印任务失败：${response.status}`);
   }
   return response.json() as Promise<CreatePrintJobResponse>;
 }

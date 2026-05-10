@@ -177,6 +177,22 @@ export interface CreatePrintJobResponse {
   copies: number;
 }
 
+export interface CreatePrintJobRequest {
+  printerName: string;
+  templateId?: string;
+  html?: string;
+  css?: string;
+  copies?: number;
+  data?: Array<Record<string, unknown>>;
+  options?: TemplatePreviewRequest['options'] & {
+    dpi?: 203 | 300 | 600;
+    paper?: {
+      widthMm: number;
+      heightMm: number;
+    };
+  };
+}
+
 export interface PrintHistoryResponse {
   items: PrintHistoryItem[];
   page: number;
