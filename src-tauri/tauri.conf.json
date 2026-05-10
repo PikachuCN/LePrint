@@ -28,6 +28,6 @@
   "bundle": {
     "active": true,
     "targets": [],
-    "icon": []
+    "icon": ["icons/icon.ico"]
   }
 }
