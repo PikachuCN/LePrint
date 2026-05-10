@@ -34,17 +34,28 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   createPrintJob,
   generateTemplate,
+  getPrinterCapabilities,
+  getPrinters,
   getTemplates,
   previewTemplate,
   saveTemplate,
 } from '../api/client';
-import type { LabelTemplate } from '../api/types';
+import {
+  buildPaperOptions,
+  createFallbackPaper,
+  findPaperById,
+  findPaperBySize,
+  paperLabel,
+  toSupportedDpi,
+} from '../api/printerPaper';
+import type { LabelTemplate, PrinterCapabilities, PrinterInfo, PrinterPaper } from '../api/types';
 
 const { Paragraph, Text } = Typography;
 const canvasWidthPx = 560;
 const minComponentSizeMm = 2;
 const defaultColor = '#000000';
 const defaultBackground = '#ffffff';
+const defaultPaper = createFallbackPaper(50, 30);
 
 type ComponentType = 'text' | 'qrcode' | 'barcode' | 'rect';
 type ResizeHandle = 'east' | 'south' | 'southEast';
@@ -83,7 +94,12 @@ export function TemplateEditor() {
   const [printingTest, setPrintingTest] = useState(false);
   const [generating, setGenerating] = useState(false);
   const canvasRef = useRef<HTMLDivElement | null>(null);
-  const [printerName, setPrinterName] = useState('Microsoft Print to PDF');
+  const [printers, setPrinters] = useState<PrinterInfo[]>([]);
+  const [loadingPrinters, setLoadingPrinters] = useState(false);
+  const [loadingCapabilities, setLoadingCapabilities] = useState(false);
+  const [printerName, setPrinterName] = useState('');
+  const [printerCapabilities, setPrinterCapabilities] = useState<PrinterCapabilities | null>(null);
+  const [selectedPaperId, setSelectedPaperId] = useState(defaultPaper.id);
   const [testData, setTestData] = useState(
     JSON.stringify(
       {
@@ -97,6 +113,18 @@ export function TemplateEditor() {
   );
 
   const activeTemplate = templates.find((template) => template.id === activeTemplateId);
+  const fallbackPaper = useMemo(
+    () => createFallbackPaper(activeTemplate?.size.widthMm ?? 50, activeTemplate?.size.heightMm ?? 30),
+    [activeTemplate],
+  );
+  const paperOptions = useMemo(
+    () => buildPaperOptions(printerCapabilities, fallbackPaper),
+    [fallbackPaper, printerCapabilities],
+  );
+  const selectedPaper = useMemo(
+    () => findPaperById(paperOptions, selectedPaperId) ?? paperOptions[0] ?? fallbackPaper,
+    [fallbackPaper, paperOptions, selectedPaperId],
+  );
   const components = useMemo(
     () => activeTemplate?.components.map((component, index) => normalizeComponent(component, index)) ?? [],
     [activeTemplate],
@@ -116,6 +144,7 @@ export function TemplateEditor() {
 
   useEffect(() => {
     void loadTemplates();
+    void loadPrinters();
   }, []);
 
   useEffect(() => {
@@ -130,6 +159,31 @@ export function TemplateEditor() {
     }
   }, [components, selectedComponentId]);
 
+  useEffect(() => {
+    if (!printerName) {
+      return;
+    }
+    void loadPrinterCapabilities(printerName);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 打印机名是能力刷新入口，模板状态变化不应重复请求驱动纸张。
+  }, [printerName]);
+
+  useEffect(() => {
+    if (!activeTemplate || paperOptions.length === 0 || dirty) {
+      return;
+    }
+    const sizeMatchedPaper = findPaperBySize(
+      paperOptions,
+      activeTemplate.size.widthMm,
+      activeTemplate.size.heightMm,
+    );
+    const nextPaperId = sizeMatchedPaper?.id ?? selectedPaperId;
+    if (paperOptions.some((paper) => paper.id === nextPaperId)) {
+      setSelectedPaperId(nextPaperId);
+    } else {
+      setSelectedPaperId(paperOptions[0].id);
+    }
+  }, [activeTemplate, activeTemplate?.id, activeTemplate?.size.widthMm, activeTemplate?.size.heightMm, dirty, paperOptions, selectedPaperId]);
+
   async function loadTemplates() {
     setLoadingTemplates(true);
     try {
@@ -139,6 +193,47 @@ export function TemplateEditor() {
       Message.error(error instanceof Error ? error.message : '读取模板失败');
     } finally {
       setLoadingTemplates(false);
+    }
+  }
+
+  async function loadPrinters() {
+    setLoadingPrinters(true);
+    try {
+      const response = await getPrinters();
+      setPrinters(response.items);
+      const defaultPrinter = response.items.find((printer) => printer.isDefault) ?? response.items[0];
+      if (defaultPrinter) {
+        setPrinterName(defaultPrinter.name);
+      }
+    } catch (error) {
+      Message.error(error instanceof Error ? error.message : '读取打印机失败');
+    } finally {
+      setLoadingPrinters(false);
+    }
+  }
+
+  async function loadPrinterCapabilities(nextPrinterName: string) {
+    setLoadingCapabilities(true);
+    try {
+      const response = await getPrinterCapabilities(nextPrinterName);
+      setPrinterCapabilities(response);
+      setSelectedPaperId((current) =>
+        response.papers.some((paper) => paper.id === current)
+          ? current
+          : response.papers[0]?.id ?? fallbackPaper.id,
+      );
+      if (activeTemplate) {
+        const nextDpi = toSupportedDpi(response.dpi.x, activeTemplate.size.dpi);
+        if (nextDpi !== activeTemplate.size.dpi) {
+          updateTemplateField('size.dpi', nextDpi);
+        }
+      }
+    } catch (error) {
+      setPrinterCapabilities(null);
+      setSelectedPaperId(fallbackPaper.id);
+      Message.warning(error instanceof Error ? error.message : '读取打印机纸张能力失败，已使用模板尺寸');
+    } finally {
+      setLoadingCapabilities(false);
     }
   }
 
@@ -229,7 +324,7 @@ export function TemplateEditor() {
       return;
     }
     if (!printerName.trim()) {
-      Message.warning('请先填写打印机名称');
+      Message.warning('请先选择打印机');
       return;
     }
 
@@ -256,8 +351,8 @@ export function TemplateEditor() {
           debugGrid: true,
           dpi: activeTemplate.size.dpi,
           paper: {
-            widthMm: activeTemplate.size.widthMm,
-            heightMm: activeTemplate.size.heightMm,
+            widthMm: selectedPaper.widthMm,
+            heightMm: selectedPaper.heightMm,
           },
           rotation: activeTemplate.layout.rotation,
           mirrorX: activeTemplate.layout.mirrorX,
@@ -269,6 +364,30 @@ export function TemplateEditor() {
       Message.error(error instanceof Error ? error.message : '提交测试打印失败');
     } finally {
       setPrintingTest(false);
+    }
+  }
+
+  function applyPaperToTemplate(paper: PrinterPaper) {
+    if (!activeTemplate) {
+      return;
+    }
+    const nextDpi = toSupportedDpi(printerCapabilities?.dpi.x, activeTemplate.size.dpi);
+    updateActiveTemplate((template) => ({
+      ...template,
+      size: {
+        ...template.size,
+        widthMm: paper.widthMm,
+        heightMm: paper.heightMm,
+        dpi: nextDpi,
+      },
+    }));
+  }
+
+  function handlePaperChange(paperId: string) {
+    setSelectedPaperId(paperId);
+    const paper = findPaperById(paperOptions, paperId);
+    if (paper) {
+      applyPaperToTemplate(paper);
     }
   }
 
@@ -697,6 +816,10 @@ export function TemplateEditor() {
         </Card>
         {previewUrl ? (
           <Card title="预览 PNG" className="editor-panel">
+            <Space wrap style={{ marginBottom: 12 }}>
+              <Tag color="blue">预览纸张 {paperLabel(selectedPaper)}</Tag>
+              <Tag color="green">DPI {activeTemplate?.size.dpi ?? '-'}</Tag>
+            </Space>
             <img className="editor-preview-image" src={previewUrl} alt="模板预览" />
           </Card>
         ) : null}
@@ -738,13 +861,33 @@ export function TemplateEditor() {
           </Tabs>
         </Card>
         <Card title="测试数据" className="editor-panel">
-          <Paragraph type="secondary">预览时会使用这份 JSON 数据绑定变量。</Paragraph>
-          <Input
-            value={printerName}
-            placeholder="打印机名称"
-            onChange={setPrinterName}
-            style={{ marginBottom: 12 }}
-          />
+          <Paragraph type="secondary">预览和测试打印会使用当前打印机纸张；切换纸张会同步到模板尺寸。</Paragraph>
+          <Space direction="vertical" className="page-stack" style={{ marginBottom: 12 }}>
+            <Select
+              value={printerName || undefined}
+              placeholder="选择打印机"
+              loading={loadingPrinters}
+              onChange={(value) => setPrinterName(String(value))}
+            >
+              {printers.map((printer) => (
+                <Select.Option key={printer.name} value={printer.name}>
+                  {printer.name}{printer.isDefault ? '（默认）' : ''}
+                </Select.Option>
+              ))}
+            </Select>
+            <Select
+              value={selectedPaper.id}
+              placeholder="选择预览纸张"
+              loading={loadingCapabilities}
+              onChange={(value) => handlePaperChange(String(value))}
+            >
+              {paperOptions.map((paper) => (
+                <Select.Option key={paper.id} value={paper.id}>
+                  {paperLabel(paper)}
+                </Select.Option>
+              ))}
+            </Select>
+          </Space>
           <Input.TextArea
             value={testData}
             autoSize={{ minRows: 8, maxRows: 14 }}

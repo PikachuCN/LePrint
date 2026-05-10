@@ -3,7 +3,6 @@ import {
   Form,
   Grid,
   Image,
-  Input,
   InputNumber,
   Message,
   Select,
@@ -14,27 +13,35 @@ import {
 } from '@arco-design/web-react';
 import { IconDownload, IconPrinter, IconRefresh, IconSave } from '@arco-design/web-react/icon';
 import type { CSSProperties } from 'react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   createPrintJob,
   exportRenderedPng,
   getCalibration,
+  getPrinterCapabilities,
+  getPrinters,
   previewTemplate,
   saveCalibration,
 } from '../api/client';
-import type { PrinterCalibration, TemplatePreviewRequest } from '../api/types';
+import {
+  buildPaperOptions,
+  createFallbackPaper,
+  findPaperById,
+  paperLabel,
+  paperSizeKey,
+  printableAreaForPaper,
+  toSupportedDpi,
+} from '../api/printerPaper';
+import type {
+  PrinterCalibration,
+  PrinterCapabilities,
+  PrinterInfo,
+  TemplatePreviewRequest,
+} from '../api/types';
 
 const { Paragraph } = Typography;
-const labelSize = {
-  widthMm: 50,
-  heightMm: 30,
-};
-const printableArea = {
-  leftMm: 1,
-  topMm: 1,
-  widthMm: 48,
-  heightMm: 28,
-};
+const canvasWidthPx = 560;
+const defaultPaper = createFallbackPaper(50, 30);
 const debugComponents = [
   { id: 'title', xMm: 2, yMm: 2, widthMm: 32, heightMm: 5 },
   { id: 'assetName', xMm: 2, yMm: 8, widthMm: 32, heightMm: 6 },
@@ -43,57 +50,130 @@ const debugComponents = [
   { id: 'qr', xMm: 36, yMm: 5, widthMm: 12, heightMm: 12 },
   { id: 'border', xMm: 0.5, yMm: 0.5, widthMm: 49, heightMm: 29 },
 ];
-const canvasWidthPx = 560;
-const mmToCanvasPx = canvasWidthPx / labelSize.widthMm;
-const canvasHeightPx = labelSize.heightMm * mmToCanvasPx;
-const canvasStyle: CSSProperties & {
-  '--debug-grid-1mm': string;
-  '--debug-grid-5mm': string;
-} = {
-  width: canvasWidthPx,
-  height: canvasHeightPx,
-  '--debug-grid-1mm': `${mmToCanvasPx}px`,
-  '--debug-grid-5mm': `${mmToCanvasPx * 5}px`,
-};
-const defaultCalibration: PrinterCalibration = {
-  printerName: 'Microsoft Print to PDF',
-  paperKey: '50x30',
-  dpi: 203,
-  offsetXmm: 0,
-  offsetYmm: 0,
-  scaleX: 1,
-  scaleY: 1,
-  rotation: 0,
-  mirrorX: false,
-  mirrorY: false,
-  updatedAt: new Date().toISOString(),
-};
 
 export function DebugPrint() {
   const [debugGrid, setDebugGrid] = useState(true);
   const [previewUrl, setPreviewUrl] = useState('');
   const [loading, setLoading] = useState(false);
+  const [loadingPrinters, setLoadingPrinters] = useState(false);
+  const [loadingCapabilities, setLoadingCapabilities] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [savingCalibration, setSavingCalibration] = useState(false);
   const [printingCalibration, setPrintingCalibration] = useState(false);
-  const [calibration, setCalibration] = useState<PrinterCalibration>(defaultCalibration);
+  const [printers, setPrinters] = useState<PrinterInfo[]>([]);
+  const [capabilities, setCapabilities] = useState<PrinterCapabilities | null>(null);
+  const [selectedPaperId, setSelectedPaperId] = useState(defaultPaper.id);
+  const [calibration, setCalibration] = useState<PrinterCalibration>(() =>
+    createDefaultCalibration('Microsoft Print to PDF', defaultPaper.id, 203),
+  );
+
+  const paperOptions = useMemo(
+    () => buildPaperOptions(capabilities, defaultPaper),
+    [capabilities],
+  );
+  const selectedPaper = useMemo(
+    () => findPaperById(paperOptions, selectedPaperId) ?? paperOptions[0] ?? defaultPaper,
+    [paperOptions, selectedPaperId],
+  );
+  const printableArea = useMemo(
+    () => printableAreaForPaper(capabilities, selectedPaper),
+    [capabilities, selectedPaper],
+  );
+  const canvasMetrics = useMemo(() => {
+    const mmToPx = canvasWidthPx / selectedPaper.widthMm;
+    return {
+      widthPx: canvasWidthPx,
+      heightPx: selectedPaper.heightMm * mmToPx,
+      mmToPx,
+    };
+  }, [selectedPaper]);
 
   useEffect(() => {
-    async function loadDefaultCalibration() {
-      try {
-        const response = await getCalibration(
-          defaultCalibration.printerName,
-          defaultCalibration.paperKey,
-          defaultCalibration.dpi,
-        );
-        setCalibration(response);
-      } catch (error) {
-        Message.error(error instanceof Error ? error.message : '读取校准参数失败');
-      }
-    }
-
-    void loadDefaultCalibration();
+    void loadPrinters();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 首次挂载只加载一次打印机列表，后续由打印机选择变更触发能力刷新。
   }, []);
+
+  useEffect(() => {
+    if (!calibration.printerName) {
+      return;
+    }
+    void loadCapabilities(calibration.printerName);
+  }, [calibration.printerName]);
+
+  useEffect(() => {
+    if (!paperOptions.some((paper) => paper.id === selectedPaperId)) {
+      setSelectedPaperId(paperOptions[0]?.id ?? defaultPaper.id);
+    }
+  }, [paperOptions, selectedPaperId]);
+
+  useEffect(() => {
+    if (calibration.paperKey === selectedPaper.id) {
+      return;
+    }
+    setCalibration((current) => ({
+      ...current,
+      paperKey: selectedPaper.id,
+    }));
+  }, [calibration.paperKey, selectedPaper.id]);
+
+  useEffect(() => {
+    if (!calibration.printerName || !calibration.paperKey || !calibration.dpi) {
+      return;
+    }
+    void loadSavedCalibration(calibration.printerName, calibration.paperKey, calibration.dpi);
+  }, [calibration.printerName, calibration.paperKey, calibration.dpi]);
+
+  async function loadPrinters() {
+    setLoadingPrinters(true);
+    try {
+      const response = await getPrinters();
+      setPrinters(response.items);
+      const defaultPrinter = response.items.find((printer) => printer.isDefault) ?? response.items[0];
+      if (defaultPrinter) {
+        updatePrinter(defaultPrinter.name);
+      }
+    } catch (error) {
+      Message.error(error instanceof Error ? error.message : '读取打印机失败');
+    } finally {
+      setLoadingPrinters(false);
+    }
+  }
+
+  async function loadCapabilities(printerName: string) {
+    setLoadingCapabilities(true);
+    try {
+      const response = await getPrinterCapabilities(printerName);
+      setCapabilities(response);
+      setSelectedPaperId((current) =>
+        response.papers.some((paper) => paper.id === current)
+          ? current
+          : response.papers[0]?.id ?? defaultPaper.id,
+      );
+      setCalibration((current) => ({
+        ...current,
+        dpi: toSupportedDpi(response.dpi.x, current.dpi),
+      }));
+    } catch (error) {
+      setCapabilities(null);
+      setSelectedPaperId(defaultPaper.id);
+      Message.warning(error instanceof Error ? error.message : '读取打印机纸张能力失败，已使用默认 50x30');
+    } finally {
+      setLoadingCapabilities(false);
+    }
+  }
+
+  async function loadSavedCalibration(printerName: string, paperKey: string, dpi: 203 | 300 | 600) {
+    try {
+      const response = await getCalibration(printerName, paperKey, dpi);
+      setCalibration(response);
+    } catch (error) {
+      setCalibration((current) => ({
+        ...createDefaultCalibration(printerName, paperKey, dpi),
+        updatedAt: current.updatedAt,
+      }));
+      Message.warning(error instanceof Error ? error.message : '未读取到校准参数，已使用默认值');
+    }
+  }
 
   function buildPreviewRequest(): TemplatePreviewRequest {
     return {
@@ -121,6 +201,7 @@ export function DebugPrint() {
     try {
       const response = await saveCalibration({
         ...calibration,
+        paperKey: selectedPaper.id,
         updatedAt: new Date().toISOString(),
       });
       setCalibration(response);
@@ -139,14 +220,23 @@ export function DebugPrint() {
     }));
   }
 
+  function updatePrinter(printerName: string) {
+    setCalibration((current) => ({
+      ...current,
+      printerName,
+    }));
+  }
+
+  function updatePaper(paperId: string) {
+    setSelectedPaperId(paperId);
+    setCalibration((current) => ({
+      ...current,
+      paperKey: paperId,
+    }));
+  }
+
   function resetCalibration() {
-    setCalibration({
-      ...defaultCalibration,
-      printerName: calibration.printerName,
-      paperKey: calibration.paperKey,
-      dpi: calibration.dpi,
-      updatedAt: new Date().toISOString(),
-    });
+    setCalibration(createDefaultCalibration(calibration.printerName, selectedPaper.id, calibration.dpi));
   }
 
   async function loadPreview() {
@@ -185,7 +275,7 @@ export function DebugPrint() {
 
   async function printCalibrationPage() {
     if (!calibration.printerName.trim()) {
-      Message.warning('请先填写打印机名称');
+      Message.warning('请先选择打印机');
       return;
     }
 
@@ -197,17 +287,17 @@ export function DebugPrint() {
         copies: 1,
         data: [
           {
-            assetCode: 'CAL-50x30',
+            assetCode: `CAL-${paperSizeKey(selectedPaper.widthMm, selectedPaper.heightMm)}`,
             assetName: '校准测试',
-            department: calibration.paperKey,
+            department: selectedPaper.name,
           },
         ],
         options: {
           debugGrid: true,
           dpi: calibration.dpi,
           paper: {
-            widthMm: labelSize.widthMm,
-            heightMm: labelSize.heightMm,
+            widthMm: selectedPaper.widthMm,
+            heightMm: selectedPaper.heightMm,
           },
           rotation: calibration.rotation,
           mirrorX: calibration.mirrorX,
@@ -233,23 +323,39 @@ export function DebugPrint() {
         <Grid.Col xs={24} lg={12}>
           <Form layout="vertical" className="calibration-form">
             <Form.Item label="打印机">
-              <Input
-                value={calibration.printerName}
-                onChange={(value) => updateCalibration({ printerName: value })}
-              />
+              <Select
+                value={calibration.printerName || undefined}
+                placeholder="选择打印机"
+                loading={loadingPrinters}
+                onChange={(value) => updatePrinter(String(value))}
+              >
+                {printers.map((printer) => (
+                  <Select.Option key={printer.name} value={printer.name}>
+                    {printer.name}{printer.isDefault ? '（默认）' : ''}
+                  </Select.Option>
+                ))}
+              </Select>
             </Form.Item>
-            <Form.Item label="纸张标识">
-              <Input
-                value={calibration.paperKey}
-                onChange={(value) => updateCalibration({ paperKey: value })}
-              />
+            <Form.Item label="纸张">
+              <Select
+                value={selectedPaper.id}
+                placeholder="选择纸张"
+                loading={loadingCapabilities}
+                onChange={(value) => updatePaper(String(value))}
+              >
+                {paperOptions.map((paper) => (
+                  <Select.Option key={paper.id} value={paper.id}>
+                    {paperLabel(paper)}
+                  </Select.Option>
+                ))}
+              </Select>
             </Form.Item>
             <Grid.Row gutter={12}>
               <Grid.Col span={8}>
                 <Form.Item label="DPI">
                   <Select
                     value={calibration.dpi}
-                    onChange={(value) => updateCalibration({ dpi: value })}
+                    onChange={(value) => updateCalibration({ dpi: toSupportedDpi(value, calibration.dpi) })}
                   >
                     <Select.Option value={203}>203</Select.Option>
                     <Select.Option value={300}>300</Select.Option>
@@ -305,7 +411,7 @@ export function DebugPrint() {
                 <Form.Item label="旋转">
                   <Select
                     value={calibration.rotation}
-                    onChange={(value) => updateCalibration({ rotation: value })}
+                    onChange={(value) => updateCalibration({ rotation: Number(value) as 0 | 90 | 180 | 270 })}
                   >
                     <Select.Option value={0}>0°</Select.Option>
                     <Select.Option value={90}>90°</Select.Option>
@@ -334,26 +440,29 @@ export function DebugPrint() {
         <Grid.Col xs={24} lg={12}>
           <div className="debug-canvas-panel">
             <Space className="debug-canvas-toolbar" wrap>
-              <Tag color="blue">标签 50mm x 30mm</Tag>
+              <Tag color="blue">纸张 {paperLabel(selectedPaper)}</Tag>
               <Tag color="green">1mm 网格</Tag>
               <Tag color="orange">5mm 加粗</Tag>
               <Tag color="purple">可打印区域</Tag>
+              <Tag color={capabilities ? 'arcoblue' : 'gray'}>
+                {capabilities ? '驱动能力' : '默认纸张'}
+              </Tag>
             </Space>
             <div className="debug-canvas-scroll">
               <div
                 className="debug-label-canvas"
-                style={canvasStyle}
+                style={canvasStyle(canvasMetrics)}
               >
                 <div
                   className="debug-printable-area"
-                  style={mmRectStyle(printableArea)}
+                  style={mmRectStyle(printableArea, canvasMetrics.mmToPx)}
                   aria-label="可打印区域"
                 />
                 {debugComponents.map((component) => (
                   <div
                     key={component.id}
                     className="debug-component-box"
-                    style={mmRectStyle(component)}
+                    style={mmRectStyle(component, canvasMetrics.mmToPx)}
                   >
                     <span>{component.id}</span>
                   </div>
@@ -398,6 +507,26 @@ export function DebugPrint() {
   );
 }
 
+function createDefaultCalibration(
+  printerName: string,
+  paperKey: string,
+  dpi: 203 | 300 | 600,
+): PrinterCalibration {
+  return {
+    printerName,
+    paperKey,
+    dpi,
+    offsetXmm: 0,
+    offsetYmm: 0,
+    scaleX: 1,
+    scaleY: 1,
+    rotation: 0,
+    mirrorX: false,
+    mirrorY: false,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
 function downloadDataUrl(dataUrl: string, fileName: string) {
   const link = document.createElement('a');
   link.href = dataUrl;
@@ -405,21 +534,36 @@ function downloadDataUrl(dataUrl: string, fileName: string) {
   link.click();
 }
 
-function mmRectStyle(rect: {
-  xMm?: number;
-  yMm?: number;
-  leftMm?: number;
-  topMm?: number;
-  widthMm: number;
-  heightMm: number;
-}) {
+function canvasStyle(metrics: { widthPx: number; heightPx: number; mmToPx: number }) {
+  return {
+    width: metrics.widthPx,
+    height: metrics.heightPx,
+    '--debug-grid-1mm': `${metrics.mmToPx}px`,
+    '--debug-grid-5mm': `${metrics.mmToPx * 5}px`,
+  } as CSSProperties & {
+    '--debug-grid-1mm': string;
+    '--debug-grid-5mm': string;
+  };
+}
+
+function mmRectStyle(
+  rect: {
+    xMm?: number;
+    yMm?: number;
+    leftMm?: number;
+    topMm?: number;
+    widthMm: number;
+    heightMm: number;
+  },
+  mmToPx: number,
+) {
   const leftMm = rect.xMm ?? rect.leftMm ?? 0;
   const topMm = rect.yMm ?? rect.topMm ?? 0;
 
   return {
-    left: leftMm * mmToCanvasPx,
-    top: topMm * mmToCanvasPx,
-    width: rect.widthMm * mmToCanvasPx,
-    height: rect.heightMm * mmToCanvasPx,
+    left: leftMm * mmToPx,
+    top: topMm * mmToPx,
+    width: rect.widthMm * mmToPx,
+    height: rect.heightMm * mmToPx,
   };
 }

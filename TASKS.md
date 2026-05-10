@@ -191,6 +191,7 @@
 - [x] 测试数据。
 - [x] 预览。
 - [x] 测试打印。
+- [x] 预览和测试打印支持打印机与纸张下拉选择。
 
 提交：`feat(ui): add visual label template editor`
 
@@ -202,6 +203,7 @@
 - [x] 校准页。
 - [x] 打印机 + 纸张维度保存校准参数。
 - [x] 导出预览 PNG 和最终打印 PNG。
+- [x] 打印机与纸张标识改为驱动能力下拉选项。
 
 提交：`feat(debug): add print calibration tools`
 

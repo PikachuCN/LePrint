@@ -8,6 +8,7 @@ import type {
   LabelTemplate,
   PrintHistoryResponse,
   PrinterCalibration,
+  PrinterCapabilities,
   PrinterListResponse,
   RenderExportResponse,
   TemplateExportResponse,
@@ -35,6 +36,14 @@ export async function getPrinters(): Promise<PrinterListResponse> {
     throw new Error(`读取打印机失败：${response.status}`);
   }
   return response.json() as Promise<PrinterListResponse>;
+}
+
+export async function getPrinterCapabilities(printerName: string): Promise<PrinterCapabilities> {
+  const response = await fetch(`${baseUrl}/printers/${encodeURIComponent(printerName)}/capabilities`);
+  if (!response.ok) {
+    throw new Error(`读取打印机能力失败：${response.status}`);
+  }
+  return response.json() as Promise<PrinterCapabilities>;
 }
 
 export async function getTemplates(): Promise<TemplateListResponse> {

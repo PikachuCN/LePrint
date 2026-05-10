@@ -28,6 +28,34 @@ export interface PrinterListResponse {
   items: PrinterInfo[];
 }
 
+export interface PrinterDpi {
+  x: number;
+  y: number;
+}
+
+export interface PrinterPaper {
+  id: string;
+  name: string;
+  widthMm: number;
+  heightMm: number;
+  source: string;
+}
+
+export interface PrintableArea {
+  leftMm: number;
+  topMm: number;
+  widthMm: number;
+  heightMm: number;
+}
+
+export interface PrinterCapabilities {
+  name: string;
+  dpi: PrinterDpi;
+  papers: PrinterPaper[];
+  printableArea: PrintableArea;
+  supportsCustomPaper: boolean;
+}
+
 export type TemplateMode = 'structured' | 'html';
 
 export type TemplateParamType = 'string' | 'number' | 'date' | 'boolean' | 'object' | 'array';
