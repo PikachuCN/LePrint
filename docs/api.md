@@ -52,11 +52,55 @@ Host: 127.0.0.1:17888
 | `app` | string | 应用标识 |
 | `serverTime` | string | 服务端当前时间 |
 
+## GET /service/info
+
+用于读取本地服务的运行协议、端口、便携模式和桌面能力。
+
+请求示例：
+
+```http
+GET /api/v1/service/info HTTP/1.1
+Host: 127.0.0.1:17888
+```
+
+响应示例：
+
+```json
+{
+  "version": "0.1.0",
+  "protocols": ["http", "ws"],
+  "host": "127.0.0.1",
+  "port": 17888,
+  "httpsEnabled": false,
+  "wssEnabled": false,
+  "deepLink": "labelprint://open",
+  "portable": true,
+  "singleExe": true,
+  "webview": "WebView2",
+  "platform": "windows"
+}
+```
+
+字段说明：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `version` | string | 当前程序版本 |
+| `protocols` | string[] | 当前启用的协议 |
+| `host` | string | HTTP 监听地址 |
+| `port` | number | HTTP 监听端口 |
+| `httpsEnabled` | boolean | HTTPS 是否启用 |
+| `wssEnabled` | boolean | WSS 是否启用 |
+| `deepLink` | string | URL Scheme 入口 |
+| `portable` | boolean | 是否按便携模式运行 |
+| `singleExe` | boolean | 是否以单文件 exe 为主交付目标 |
+| `webview` | string | 桌面 WebView 类型 |
+| `platform` | string | 当前平台 |
+
 ## 后续 API 规划
 
 后续将补充：
 
-- `GET /service/info`
 - `GET /printers`
 - `GET /printers/{printerName}/capabilities`
 - `POST /printers/{printerName}/papers/custom`

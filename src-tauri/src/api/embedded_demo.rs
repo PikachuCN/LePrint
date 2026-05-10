@@ -1,1 +1,14 @@
-// 内置 Demo 路由会在文档和 Demo 里程碑中接入本地服务。
+use axum::{
+    http::{header, StatusCode},
+    response::IntoResponse,
+};
+
+static DEMO_HTML: &str = include_str!("../../../demo/index.html");
+
+pub async fn index() -> impl IntoResponse {
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+        DEMO_HTML,
+    )
+}

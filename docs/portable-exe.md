@@ -41,6 +41,12 @@ dist/label-print-server.exe
 
 运行时不得要求用户手动复制模板、Demo、配置或前端资源到 exe 旁边。
 
+当前初始化版本已经通过 Rust `include_str!` 将 `demo/index.html` 编译进本地服务，运行后可访问：
+
+```text
+http://127.0.0.1:17888/demo
+```
+
 ## 用户数据目录
 
 运行期间允许写入用户目录：

@@ -5,6 +5,7 @@
 - 2026-05-10：项目初始化中，首次检查将在依赖安装和基础文件写入后执行。
 - 2026-05-10：`pnpm install`、`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` 已执行通过。
 - 2026-05-10：`cargo test --manifest-path src-tauri/Cargo.toml` 在当前 Windows 环境被系统策略阻止运行新编译的未签名 exe，第三方 `webview2-com-sys` / `tauri-runtime` build script 启动时报“拒绝访问”。使用临时 `rustc` 探针也复现相同拒绝访问，因此记录为本机执行策略问题，非项目源码错误。
+- 2026-05-10：修正本机 Cargo 目标目录执行权限后，`cargo test --manifest-path src-tauri/Cargo.toml` 已执行通过。当前仍保留上一条记录作为环境排查背景。
 
 ## Milestone 1：仓库与规范
 
@@ -53,7 +54,7 @@
 - [x] 使用 Axum 启动 HTTP API。
 - [x] 默认监听 `127.0.0.1:17888`。
 - [x] 添加 `/api/v1/health`。
-- [ ] 添加 `/api/v1/service/info`。
+- [x] 添加 `/api/v1/service/info`。
 - [x] 添加基础 CORS。
 - [ ] 添加 Token 验证框架。
 - [ ] 添加 WebSocket 事件框架。
@@ -186,7 +187,7 @@
 - [ ] `docs/api.md` 完整。
 - [ ] `docs/demo-integration.md` 完整。
 - [ ] `demo/index.html` 完整。
-- [ ] 内置 `/demo` 路由。
+- [x] 内置 `/demo` 路由。
 - [ ] JS SDK 示例。
 - [ ] OpenAPI JSON 或简化版接口描述。
 
