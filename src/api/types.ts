@@ -123,6 +123,20 @@ export interface RenderExportResponse extends TemplatePreviewResponse {
   path: string;
 }
 
+export interface PrinterCalibration {
+  printerName: string;
+  paperKey: string;
+  dpi: 203 | 300 | 600;
+  offsetXmm: number;
+  offsetYmm: number;
+  scaleX: number;
+  scaleY: number;
+  rotation: 0 | 90 | 180 | 270;
+  mirrorX: boolean;
+  mirrorY: boolean;
+  updatedAt: string;
+}
+
 export type PrintJobStatus =
   | 'queued'
   | 'rendering'

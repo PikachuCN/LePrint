@@ -120,6 +120,24 @@ impl Database {
         let connection = open_configured(&self.path)?;
         list_print_history(&connection, page, page_size)
     }
+
+    pub fn get_printer_calibration(
+        &self,
+        printer_name: &str,
+        paper_key: &str,
+        dpi: u32,
+    ) -> Result<Option<PrinterCalibration>, DbError> {
+        let connection = open_configured(&self.path)?;
+        get_printer_calibration(&connection, printer_name, paper_key, dpi)
+    }
+
+    pub fn upsert_printer_calibration(
+        &self,
+        calibration: &PrinterCalibration,
+    ) -> Result<(), DbError> {
+        let connection = open_configured(&self.path)?;
+        upsert_printer_calibration(&connection, calibration)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -147,6 +165,40 @@ pub struct PrintHistoryItem {
     pub status: PrintJobStatus,
     pub summary_json: String,
     pub created_at: String,
+}
+
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrinterCalibration {
+    pub printer_name: String,
+    pub paper_key: String,
+    pub dpi: u32,
+    pub offset_x_mm: f64,
+    pub offset_y_mm: f64,
+    pub scale_x: f64,
+    pub scale_y: f64,
+    pub rotation: u16,
+    pub mirror_x: bool,
+    pub mirror_y: bool,
+    pub updated_at: String,
+}
+
+impl PrinterCalibration {
+    pub fn default_for(printer_name: String, paper_key: String, dpi: u32) -> Self {
+        Self {
+            printer_name,
+            paper_key,
+            dpi,
+            offset_x_mm: 0.0,
+            offset_y_mm: 0.0,
+            scale_x: 1.0,
+            scale_y: 1.0,
+            rotation: 0,
+            mirror_x: false,
+            mirror_y: false,
+            updated_at: Utc::now().to_rfc3339(),
+        }
+    }
 }
 
 pub fn initialize(database_path: &Path) -> Result<(), DbError> {
@@ -384,6 +436,96 @@ fn list_print_history(
         items.push(row?);
     }
     Ok(items)
+}
+
+fn get_printer_calibration(
+    connection: &Connection,
+    printer_name: &str,
+    paper_key: &str,
+    dpi: u32,
+) -> Result<Option<PrinterCalibration>, DbError> {
+    connection
+        .query_row(
+            "SELECT printer_name, paper_key, dpi, offset_x_mm, offset_y_mm, scale_x, scale_y,
+                    rotation, mirror_x, mirror_y, updated_at
+             FROM printer_calibrations
+             WHERE printer_name = ?1 AND paper_key = ?2 AND dpi = ?3",
+            params![printer_name, paper_key, dpi as i64],
+            |row| {
+                Ok(PrinterCalibration {
+                    printer_name: row.get(0)?,
+                    paper_key: row.get(1)?,
+                    dpi: row.get::<_, i64>(2)? as u32,
+                    offset_x_mm: row.get(3)?,
+                    offset_y_mm: row.get(4)?,
+                    scale_x: row.get(5)?,
+                    scale_y: row.get(6)?,
+                    rotation: row.get::<_, i64>(7)? as u16,
+                    mirror_x: row.get::<_, i64>(8)? != 0,
+                    mirror_y: row.get::<_, i64>(9)? != 0,
+                    updated_at: row.get(10)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(DbError::from)
+}
+
+fn upsert_printer_calibration(
+    connection: &Connection,
+    calibration: &PrinterCalibration,
+) -> Result<(), DbError> {
+    validate_calibration(calibration).map_err(DbError::Validation)?;
+    connection.execute(
+        "INSERT INTO printer_calibrations (
+            printer_name, paper_key, dpi, offset_x_mm, offset_y_mm, scale_x, scale_y,
+            rotation, mirror_x, mirror_y, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+         ON CONFLICT(printer_name, paper_key, dpi) DO UPDATE SET
+            offset_x_mm = excluded.offset_x_mm,
+            offset_y_mm = excluded.offset_y_mm,
+            scale_x = excluded.scale_x,
+            scale_y = excluded.scale_y,
+            rotation = excluded.rotation,
+            mirror_x = excluded.mirror_x,
+            mirror_y = excluded.mirror_y,
+            updated_at = excluded.updated_at",
+        params![
+            calibration.printer_name,
+            calibration.paper_key,
+            calibration.dpi as i64,
+            calibration.offset_x_mm,
+            calibration.offset_y_mm,
+            calibration.scale_x,
+            calibration.scale_y,
+            calibration.rotation as i64,
+            i64::from(calibration.mirror_x),
+            i64::from(calibration.mirror_y),
+            calibration.updated_at,
+        ],
+    )?;
+
+    Ok(())
+}
+
+fn validate_calibration(calibration: &PrinterCalibration) -> Result<(), String> {
+    if calibration.printer_name.trim().is_empty() {
+        return Err("打印机名称不能为空".to_string());
+    }
+    if calibration.paper_key.trim().is_empty() {
+        return Err("纸张标识不能为空".to_string());
+    }
+    if !matches!(calibration.dpi, 203 | 300 | 600) {
+        return Err("校准 DPI 仅支持 203、300、600".to_string());
+    }
+    if calibration.scale_x <= 0.0 || calibration.scale_y <= 0.0 {
+        return Err("校准缩放比例必须大于 0".to_string());
+    }
+    if !matches!(calibration.rotation, 0 | 90 | 180 | 270) {
+        return Err("校准旋转角度仅支持 0、90、180、270".to_string());
+    }
+
+    Ok(())
 }
 
 fn parse_job_status(status: &str) -> PrintJobStatus {

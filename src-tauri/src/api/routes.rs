@@ -9,7 +9,9 @@ use tower_http::cors::{Any, CorsLayer};
 
 use crate::{api::job_queue::JobQueue, config::SecurityConfig, security, storage::db::Database};
 
-use super::{embedded_demo, health, history, print_jobs, printers, service, templates};
+use super::{
+    calibrations, embedded_demo, health, history, print_jobs, printers, service, templates,
+};
 
 #[derive(Debug, Clone)]
 pub struct ApiState {
@@ -80,6 +82,10 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/api/v1/print/history/{historyId}/reprint",
             post(history::reprint),
+        )
+        .route(
+            "/api/v1/calibrations",
+            get(calibrations::get).put(calibrations::save),
         )
         .route(
             "/api/v1/ai/templates/generate",

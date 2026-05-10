@@ -117,3 +117,7 @@ body {
 .hidden-file-input {
   display: none;
 }
+
+.calibration-form {
+  max-width: 720px;
+}

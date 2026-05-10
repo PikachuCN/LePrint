@@ -5,6 +5,7 @@ import type {
   GenerateTemplateResponse,
   LabelTemplate,
   PrintHistoryResponse,
+  PrinterCalibration,
   PrinterListResponse,
   RenderExportResponse,
   TemplateExportResponse,
@@ -138,6 +139,37 @@ export async function exportRenderedPng(
     throw new Error(`导出最终 PNG 失败：${response.status}`);
   }
   return response.json() as Promise<RenderExportResponse>;
+}
+
+export async function getCalibration(
+  printerName: string,
+  paperKey: string,
+  dpi: number,
+): Promise<PrinterCalibration> {
+  const search = new URLSearchParams({
+    printerName,
+    paperKey,
+    dpi: String(dpi),
+  });
+  const response = await fetch(`${baseUrl}/calibrations?${search.toString()}`);
+  if (!response.ok) {
+    throw new Error(`读取校准参数失败：${response.status}`);
+  }
+  return response.json() as Promise<PrinterCalibration>;
+}
+
+export async function saveCalibration(
+  calibration: PrinterCalibration,
+): Promise<PrinterCalibration> {
+  const response = await fetch(`${baseUrl}/calibrations`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(calibration),
+  });
+  if (!response.ok) {
+    throw new Error(`保存校准参数失败：${response.status}`);
+  }
+  return response.json() as Promise<PrinterCalibration>;
 }
 
 export async function getPrintHistory(page = 1, pageSize = 20): Promise<PrintHistoryResponse> {

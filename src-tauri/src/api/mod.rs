@@ -1,4 +1,5 @@
 pub mod ai;
+pub mod calibrations;
 pub mod embedded_demo;
 pub mod health;
 pub mod history;

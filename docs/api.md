@@ -779,6 +779,65 @@ Host: 127.0.0.1:17888
 }
 ```
 
+## GET /calibrations
+
+读取某台打印机在某个纸张和 DPI 下的校准参数。不存在时返回默认参数。
+
+请求示例：
+
+```http
+GET /api/v1/calibrations?printerName=Microsoft%20Print%20to%20PDF&paperKey=50x30&dpi=203 HTTP/1.1
+Host: 127.0.0.1:17888
+```
+
+响应示例：
+
+```json
+{
+  "printerName": "Microsoft Print to PDF",
+  "paperKey": "50x30",
+  "dpi": 203,
+  "offsetXmm": 0,
+  "offsetYmm": 0,
+  "scaleX": 1,
+  "scaleY": 1,
+  "rotation": 0,
+  "mirrorX": false,
+  "mirrorY": false,
+  "updatedAt": "2026-05-10T17:00:00+08:00"
+}
+```
+
+## PUT /calibrations
+
+保存某台打印机在某个纸张和 DPI 下的校准参数。
+
+请求示例：
+
+```http
+PUT /api/v1/calibrations HTTP/1.1
+Host: 127.0.0.1:17888
+Content-Type: application/json
+```
+
+```json
+{
+  "printerName": "Microsoft Print to PDF",
+  "paperKey": "50x30",
+  "dpi": 203,
+  "offsetXmm": 0.2,
+  "offsetYmm": -0.1,
+  "scaleX": 1,
+  "scaleY": 1,
+  "rotation": 0,
+  "mirrorX": false,
+  "mirrorY": false,
+  "updatedAt": "2026-05-10T17:00:00+08:00"
+}
+```
+
+响应示例同请求体。`scaleX` 和 `scaleY` 必须大于 `0`，`rotation` 仅支持 `0`、`90`、`180`、`270`。
+
 ## POST /ai/templates/generate
 
 根据场景和字段生成模板。当前版本为本地 mock 生成器，不调用外部 AI，不读取或保存 API Key；生成结果会通过后端模板校验。
