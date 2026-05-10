@@ -8,6 +8,14 @@ http://127.0.0.1:17888/api/v1
 
 HTTPS、WSS、Token 鉴权和远程访问会在后续里程碑中实现。默认仅监听 `127.0.0.1`。
 
+当前版本已预留 Token 鉴权框架：当本地配置中的 `security.token` 为空时，本机接口允许无 Token 访问；当配置了 Token 后，受保护接口需要传入：
+
+```http
+Authorization: Bearer <token>
+```
+
+`/health`、`/service/info` 和 `/demo` 用于服务发现和接入说明，当前允许无 Token 访问。
+
 ## 统一错误响应
 
 ```json
@@ -111,8 +119,32 @@ Host: 127.0.0.1:17888
 - `GET /print/jobs/{jobId}`
 - `DELETE /print/jobs/{jobId}`
 - `GET /print/history`
-- `WS /api/v1/events`
 - `POST /ai/templates/generate`
+
+## WS /events
+
+打印任务事件通道。当前版本已经建立 WebSocket 路由框架，后续打印队列实现后会推送任务状态。
+
+连接示例：
+
+```text
+ws://127.0.0.1:17888/api/v1/events
+```
+
+后续事件示例：
+
+```json
+{
+  "type": "print.job.updated",
+  "jobId": "job_01HX000001",
+  "status": "rendering",
+  "progress": {
+    "rendered": 1,
+    "printed": 0,
+    "total": 2
+  }
+}
+```
 
 ## 错误码初稿
 

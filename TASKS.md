@@ -56,8 +56,8 @@
 - [x] 添加 `/api/v1/health`。
 - [x] 添加 `/api/v1/service/info`。
 - [x] 添加基础 CORS。
-- [ ] 添加 Token 验证框架。
-- [ ] 添加 WebSocket 事件框架。
+- [x] 添加 Token 验证框架。
+- [x] 添加 WebSocket 事件框架。
 
 提交：`feat(api): add local service health endpoints`
 
