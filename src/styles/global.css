@@ -121,3 +121,72 @@ body {
 .calibration-form {
   max-width: 720px;
 }
+
+.debug-canvas-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.debug-canvas-toolbar {
+  min-height: 32px;
+}
+
+.debug-canvas-scroll {
+  max-width: 100%;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid #e5e6eb;
+  background: #f7f8fa;
+}
+
+.debug-label-canvas {
+  position: relative;
+  box-sizing: border-box;
+  flex: none;
+  border: 2px solid #1d2129;
+  background:
+    linear-gradient(#dfe3eb 1px, transparent 1px),
+    linear-gradient(90deg, #dfe3eb 1px, transparent 1px),
+    linear-gradient(#b7becb 1px, transparent 1px),
+    linear-gradient(90deg, #b7becb 1px, transparent 1px),
+    #ffffff;
+  background-size:
+    var(--debug-grid-1mm) var(--debug-grid-1mm),
+    var(--debug-grid-1mm) var(--debug-grid-1mm),
+    var(--debug-grid-5mm) var(--debug-grid-5mm),
+    var(--debug-grid-5mm) var(--debug-grid-5mm);
+  box-shadow: 0 6px 18px rgba(29, 33, 41, 0.08);
+}
+
+.debug-printable-area {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px dashed #722ed1;
+  background: rgba(114, 46, 209, 0.06);
+  pointer-events: none;
+}
+
+.debug-component-box {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  min-width: 18px;
+  min-height: 14px;
+  overflow: hidden;
+  border: 1px solid #165dff;
+  background: rgba(22, 93, 255, 0.08);
+  color: #0e42d2;
+  font-size: 11px;
+  line-height: 1.2;
+  pointer-events: none;
+}
+
+.debug-component-box span {
+  max-width: 100%;
+  padding: 2px 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

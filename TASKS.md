@@ -16,6 +16,7 @@
 - 2026-05-10：新增打印机纸张校准参数 API 和调试页保存入口；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
 - 2026-05-10：新增内置 OpenAPI 3.1 JSON 描述端点 `/api/v1/openapi.json`，并同步 API 与 Demo 接入文档；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
 - 2026-05-10：新增打印任务渲染阶段全局限流，默认同一时间只允许一个标签进入 HTML/位图渲染；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
+- 2026-05-10：补齐 DebugPrint 调试画布，显示 1mm 网格、5mm 加粗网格、标签外框、可打印区域、组件边框和组件 ID；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
 
 ## Milestone 1：仓库与规范
 
@@ -184,9 +185,9 @@
 
 ## Milestone 15：调试与校准
 
-- [ ] DebugPrint 页面。
-- [ ] 网格显示。
-- [ ] 可打印区域显示。
+- [x] DebugPrint 页面。
+- [x] 网格显示。
+- [x] 可打印区域显示。
 - [ ] 校准页。
 - [x] 打印机 + 纸张维度保存校准参数。
 - [x] 导出预览 PNG 和最终打印 PNG。

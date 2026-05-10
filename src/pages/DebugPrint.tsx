@@ -9,14 +9,46 @@ import {
   Select,
   Space,
   Switch,
+  Tag,
   Typography,
 } from '@arco-design/web-react';
 import { IconDownload, IconPrinter, IconRefresh, IconSave } from '@arco-design/web-react/icon';
+import type { CSSProperties } from 'react';
 import { useEffect, useState } from 'react';
 import { exportRenderedPng, getCalibration, previewTemplate, saveCalibration } from '../api/client';
 import type { PrinterCalibration, TemplatePreviewRequest } from '../api/types';
 
 const { Paragraph } = Typography;
+const labelSize = {
+  widthMm: 50,
+  heightMm: 30,
+};
+const printableArea = {
+  leftMm: 1,
+  topMm: 1,
+  widthMm: 48,
+  heightMm: 28,
+};
+const debugComponents = [
+  { id: 'title', xMm: 2, yMm: 2, widthMm: 32, heightMm: 5 },
+  { id: 'assetName', xMm: 2, yMm: 8, widthMm: 32, heightMm: 6 },
+  { id: 'assetCode', xMm: 2, yMm: 15, widthMm: 32, heightMm: 5 },
+  { id: 'department', xMm: 2, yMm: 21, widthMm: 32, heightMm: 5 },
+  { id: 'qr', xMm: 36, yMm: 5, widthMm: 12, heightMm: 12 },
+  { id: 'border', xMm: 0.5, yMm: 0.5, widthMm: 49, heightMm: 29 },
+];
+const canvasWidthPx = 560;
+const mmToCanvasPx = canvasWidthPx / labelSize.widthMm;
+const canvasHeightPx = labelSize.heightMm * mmToCanvasPx;
+const canvasStyle: CSSProperties & {
+  '--debug-grid-1mm': string;
+  '--debug-grid-5mm': string;
+} = {
+  width: canvasWidthPx,
+  height: canvasHeightPx,
+  '--debug-grid-1mm': `${mmToCanvasPx}px`,
+  '--debug-grid-5mm': `${mmToCanvasPx * 5}px`,
+};
 const defaultCalibration: PrinterCalibration = {
   printerName: 'Microsoft Print to PDF',
   paperKey: '50x30',
@@ -249,6 +281,37 @@ export function DebugPrint() {
             </Space>
           </Form>
         </Grid.Col>
+        <Grid.Col xs={24} lg={12}>
+          <div className="debug-canvas-panel">
+            <Space className="debug-canvas-toolbar" wrap>
+              <Tag color="blue">标签 50mm x 30mm</Tag>
+              <Tag color="green">1mm 网格</Tag>
+              <Tag color="orange">5mm 加粗</Tag>
+              <Tag color="purple">可打印区域</Tag>
+            </Space>
+            <div className="debug-canvas-scroll">
+              <div
+                className="debug-label-canvas"
+                style={canvasStyle}
+              >
+                <div
+                  className="debug-printable-area"
+                  style={mmRectStyle(printableArea)}
+                  aria-label="可打印区域"
+                />
+                {debugComponents.map((component) => (
+                  <div
+                    key={component.id}
+                    className="debug-component-box"
+                    style={mmRectStyle(component)}
+                  >
+                    <span>{component.id}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </Grid.Col>
       </Grid.Row>
       <Space>
         <Switch checked={debugGrid} onChange={setDebugGrid} checkedText="网格" uncheckedText="无网格" />
@@ -284,4 +347,23 @@ function downloadDataUrl(dataUrl: string, fileName: string) {
   link.href = dataUrl;
   link.download = fileName;
   link.click();
+}
+
+function mmRectStyle(rect: {
+  xMm?: number;
+  yMm?: number;
+  leftMm?: number;
+  topMm?: number;
+  widthMm: number;
+  heightMm: number;
+}) {
+  const leftMm = rect.xMm ?? rect.leftMm ?? 0;
+  const topMm = rect.yMm ?? rect.topMm ?? 0;
+
+  return {
+    left: leftMm * mmToCanvasPx,
+    top: topMm * mmToCanvasPx,
+    width: rect.widthMm * mmToCanvasPx,
+    height: rect.heightMm * mmToCanvasPx,
+  };
 }
