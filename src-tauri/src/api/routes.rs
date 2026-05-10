@@ -1,13 +1,9 @@
-use axum::{
-    middleware,
-    routing::{get, post},
-    Router,
-};
+use axum::{middleware, routing::get, Router};
 use tower_http::cors::{Any, CorsLayer};
 
 use crate::{config::SecurityConfig, security, storage::db::Database};
 
-use super::{embedded_demo, health, printers, service, templates};
+use super::{embedded_demo, health, print_jobs, printers, service, templates};
 
 #[derive(Debug, Clone)]
 pub struct ApiState {
@@ -28,12 +24,23 @@ pub fn router(state: ApiState) -> Router {
             "/api/v1/templates",
             get(templates::list).post(templates::create),
         )
-        .route("/api/v1/templates/preview", post(templates::preview))
+        .route(
+            "/api/v1/templates/preview",
+            get(health::health).post(templates::preview),
+        )
         .route(
             "/api/v1/templates/{templateId}",
             get(templates::get)
                 .put(templates::update)
                 .delete(templates::delete),
+        )
+        .route(
+            "/api/v1/print/jobs",
+            get(health::health).post(print_jobs::create),
+        )
+        .route(
+            "/api/v1/print/jobs/{jobId}",
+            get(print_jobs::get).delete(print_jobs::cancel),
         )
         .route(
             "/api/v1/events",

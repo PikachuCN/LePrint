@@ -1,4 +1,6 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+use crate::render::bitmap_ops::Bitmap;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -60,4 +62,35 @@ pub enum PrinterStatus {
 pub trait PrinterBackend {
     fn list_printers(&self) -> Result<Vec<PrinterInfo>, String>;
     fn get_capabilities(&self, printer_name: &str) -> Result<PrinterCapabilities, String>;
+    fn print_bitmap(&self, job: PrintBitmapJob) -> Result<PrintJobResult, String>;
+    fn get_job_status(&self, job_id: &str) -> Result<PrintJobStatus, String>;
+    fn cancel_job(&self, job_id: &str) -> Result<(), String>;
+}
+
+#[derive(Debug, Clone)]
+pub struct PrintBitmapJob {
+    pub job_id: String,
+    pub printer_name: String,
+    pub document_name: String,
+    pub bitmap: Bitmap,
+    pub copies: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrintJobResult {
+    pub job_id: String,
+    pub status: PrintJobStatus,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum PrintJobStatus {
+    Queued,
+    Rendering,
+    Spooling,
+    Printing,
+    Completed,
+    Failed,
+    Cancelled,
 }

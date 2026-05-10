@@ -412,6 +412,74 @@ Content-Type: application/json
 
 `options` 当前支持调试网格、旋转、镜像、缩放、毫米偏移和像素裁剪。后续打印任务会复用同一套 BitmapOps。
 
+## POST /print/jobs
+
+创建打印任务。当前版本会同步渲染位图并通过 Windows GDI 发送到指定打印机；后续任务队列里程碑会改为异步队列、进度推送和历史记录。
+
+请求示例：
+
+```http
+POST /api/v1/print/jobs HTTP/1.1
+Host: 127.0.0.1:17888
+Content-Type: application/json
+```
+
+```json
+{
+  "printerName": "Microsoft Print to PDF",
+  "templateId": "asset-50x30",
+  "copies": 1,
+  "data": [
+    {
+      "assetCode": "FA-2026-0001",
+      "assetName": "ThinkPad X1",
+      "department": "IT 部门"
+    }
+  ],
+  "options": {
+    "debugGrid": false,
+    "rotation": 0,
+    "mirrorX": false,
+    "mirrorY": false
+  }
+}
+```
+
+响应示例：
+
+```json
+{
+  "jobId": "job_1788888888888",
+  "status": "completed",
+  "totalItems": 1,
+  "copies": 1
+}
+```
+
+## GET /print/jobs/{jobId}
+
+查询打印任务状态。当前直投版本返回保守状态，后续会接入真实队列状态。
+
+请求示例：
+
+```http
+GET /api/v1/print/jobs/job_1788888888888 HTTP/1.1
+Host: 127.0.0.1:17888
+```
+
+响应示例：
+
+```json
+{
+  "jobId": "job_1788888888888",
+  "status": "completed"
+}
+```
+
+## DELETE /print/jobs/{jobId}
+
+取消打印任务。当前 Windows GDI 直投版本还不能可靠取消已提交任务，接口会返回中文错误；后续队列里程碑会补齐取消逻辑。
+
 ## 错误码初稿
 
 | 错误码 | 含义 |

@@ -135,11 +135,11 @@
 
 ## Milestone 12：Windows GDI 打印
 
-- [ ] 实现 Windows GDI 打印。
-- [ ] 支持指定打印机。
-- [ ] 支持副本数量。
+- [x] 实现 Windows GDI 打印。
+- [x] 支持指定打印机。
+- [x] 支持副本数量。
 - [ ] 支持纸张大小。
-- [ ] 支持 Microsoft Print to PDF。
+- [x] 支持 Microsoft Print to PDF。
 - [ ] 支持真实打印机。
 - [ ] 错误码完整。
 

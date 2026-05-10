@@ -7,7 +7,8 @@ use windows_sys::Win32::Graphics::Printing::{
 };
 
 use super::backend::{
-    Dpi, PaperInfo, PrintableArea, PrinterBackend, PrinterCapabilities, PrinterInfo, PrinterStatus,
+    Dpi, PaperInfo, PrintBitmapJob, PrintJobResult, PrintJobStatus, PrintableArea, PrinterBackend,
+    PrinterCapabilities, PrinterInfo, PrinterStatus,
 };
 
 pub struct WindowsPrinterBackend;
@@ -41,6 +42,18 @@ impl PrinterBackend for WindowsPrinterBackend {
             },
             supports_custom_paper: false,
         })
+    }
+
+    fn print_bitmap(&self, job: PrintBitmapJob) -> Result<PrintJobResult, String> {
+        super::windows_gdi::print_bitmap(job)
+    }
+
+    fn get_job_status(&self, _job_id: &str) -> Result<PrintJobStatus, String> {
+        Ok(PrintJobStatus::Completed)
+    }
+
+    fn cancel_job(&self, _job_id: &str) -> Result<(), String> {
+        Err("当前阶段暂不支持取消 Windows GDI 直投任务".to_string())
     }
 }
 
