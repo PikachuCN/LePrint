@@ -656,6 +656,15 @@ export function TemplateEditor() {
             />
           </Space>
         </Card>
+        {previewUrl ? (
+          <Card title="预览 PNG" className="editor-panel">
+            <Space wrap style={{ marginBottom: 12 }}>
+              <Tag color="blue">预览纸张 {paperLabel(previewPaper)}</Tag>
+              <Tag color="green">DPI {activeTemplate?.size.dpi ?? '-'}</Tag>
+            </Space>
+            <img className="editor-preview-image" src={previewUrl} alt="模板预览" />
+          </Card>
+        ) : null}
       </Grid.Col>
       <Grid.Col xs={24} lg={12}>
         <Card title="标签画布" className="editor-panel">
@@ -703,70 +712,61 @@ export function TemplateEditor() {
               <Tag color="blue">标签尺寸 {paperLabel(previewPaper)}</Tag>
               <Tag color="green">预览纸张跟随标签尺寸</Tag>
             </Space>
-          <Spin loading={loadingTemplates}>
-            {activeTemplate && canvasMetrics ? (
-              <div className="editor-canvas-wrap" ref={canvasWrapRef}>
-                <div
-                  className="editor-label-canvas"
-                  ref={canvasRef}
-                  style={canvasStyle(canvasMetrics.widthPx, canvasMetrics.heightPx, canvasMetrics.mmToPx)}
-                >
-                  {components.map((component) => (
-                    <div
-                      key={component.id}
-                      className={[
-                        'editor-component',
-                        component.id === selectedComponentId ? 'editor-component-selected' : '',
-                        component.locked ? 'editor-component-locked' : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' ')}
-                      role="button"
-                      tabIndex={0}
-                      style={componentStyle(component, canvasMetrics.mmToPx)}
-                      onClick={() => setSelectedComponentId(component.id)}
-                      onPointerDown={(event) => startDrag(component, event)}
-                    >
-                      <span className="editor-component-label">{componentLabel(component)}</span>
-                      {component.locked ? <span className="editor-lock-badge">锁</span> : null}
-                      {component.id === selectedComponentId && !component.locked ? (
-                        <>
-                          <span
-                            className="editor-resize-handle editor-resize-handle-east"
-                            aria-label="向右调整宽度"
-                            onPointerDown={(event) => startResize(component, 'east', event)}
-                          />
-                          <span
-                            className="editor-resize-handle editor-resize-handle-south"
-                            aria-label="向下调整高度"
-                            onPointerDown={(event) => startResize(component, 'south', event)}
-                          />
-                          <span
-                            className="editor-resize-handle editor-resize-handle-south-east"
-                            aria-label="同时调整宽度和高度"
-                            onPointerDown={(event) => startResize(component, 'southEast', event)}
-                          />
-                        </>
-                      ) : null}
-                    </div>
-                  ))}
+            <Spin loading={loadingTemplates}>
+              {activeTemplate && canvasMetrics ? (
+                <div className="editor-canvas-wrap" ref={canvasWrapRef}>
+                  <div
+                    className="editor-label-canvas"
+                    ref={canvasRef}
+                    style={canvasStyle(canvasMetrics.widthPx, canvasMetrics.heightPx, canvasMetrics.mmToPx)}
+                  >
+                    {components.map((component) => (
+                      <div
+                        key={component.id}
+                        className={[
+                          'editor-component',
+                          component.id === selectedComponentId ? 'editor-component-selected' : '',
+                          component.locked ? 'editor-component-locked' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
+                        role="button"
+                        tabIndex={0}
+                        style={componentStyle(component, canvasMetrics.mmToPx)}
+                        onClick={() => setSelectedComponentId(component.id)}
+                        onPointerDown={(event) => startDrag(component, event)}
+                      >
+                        <span className="editor-component-label">{componentLabel(component)}</span>
+                        {component.locked ? <span className="editor-lock-badge">锁</span> : null}
+                        {component.id === selectedComponentId && !component.locked ? (
+                          <>
+                            <span
+                              className="editor-resize-handle editor-resize-handle-east"
+                              aria-label="向右调整宽度"
+                              onPointerDown={(event) => startResize(component, 'east', event)}
+                            />
+                            <span
+                              className="editor-resize-handle editor-resize-handle-south"
+                              aria-label="向下调整高度"
+                              onPointerDown={(event) => startResize(component, 'south', event)}
+                            />
+                            <span
+                              className="editor-resize-handle editor-resize-handle-south-east"
+                              aria-label="同时调整宽度和高度"
+                              onPointerDown={(event) => startResize(component, 'southEast', event)}
+                            />
+                          </>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ) : (
-              <Empty description="请选择模板" />
-            )}
-          </Spin>
+              ) : (
+                <Empty description="请选择模板" />
+              )}
+            </Spin>
           </Space>
         </Card>
-        {previewUrl ? (
-          <Card title="预览 PNG" className="editor-panel">
-            <Space wrap style={{ marginBottom: 12 }}>
-              <Tag color="blue">预览纸张 {paperLabel(previewPaper)}</Tag>
-              <Tag color="green">DPI {activeTemplate?.size.dpi ?? '-'}</Tag>
-            </Space>
-            <img className="editor-preview-image" src={previewUrl} alt="模板预览" />
-          </Card>
-        ) : null}
       </Grid.Col>
       <Grid.Col xs={24} lg={6}>
         <Card title="属性面板" className="editor-panel">
