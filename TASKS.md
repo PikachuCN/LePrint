@@ -8,6 +8,7 @@
 - 2026-05-10：修正本机 Cargo 目标目录执行权限后，`cargo test --manifest-path src-tauri/Cargo.toml` 已执行通过。当前仍保留上一条记录作为环境排查背景。
 - 2026-05-10：新增 URL Scheme 状态查询、注册和注销能力；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
 - 2026-05-10：新增模板导入导出 API 和模板列表页操作；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
+- 2026-05-10：新增条形码组件 Schema、HTML SVG 生成和 GDI 预览绘制；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
 
 ## Milestone 1：仓库与规范
 
@@ -103,7 +104,7 @@
 - [x] 结构化模板转 HTML。
 - [x] HTML 模板变量合并。
 - [x] 二维码。
-- [ ] 条形码。
+- [x] 条形码。
 - [ ] 自动缩放字体。
 - [x] 文本样式、边框、底纹。
 - [x] 预览 API 返回 PNG dataUrl。

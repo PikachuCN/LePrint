@@ -70,7 +70,7 @@ px = mm / 25.4 * dpi
 
 ## 当前支持的组件
 
-当前 Rust Schema 已支持 `text`、`qrcode`、`rect`，后续会继续补充条形码、图片、线条和 HTML 片段。
+当前 Rust Schema 已支持 `text`、`qrcode`、`barcode`、`rect`，后续会继续补充图片、线条和 HTML 片段。
 
 ### text
 
@@ -105,6 +105,32 @@ px = mm / 25.4 * dpi
   "errorCorrection": "M"
 }
 ```
+
+### barcode
+
+```json
+{
+  "id": "waybillNo",
+  "type": "barcode",
+  "xMm": 2,
+  "yMm": 22,
+  "widthMm": 46,
+  "heightMm": 6,
+  "binding": "waybillNo",
+  "format": "CODE128",
+  "showText": true
+}
+```
+
+`format` 当前支持：
+
+- `CODE128`
+- `EAN13`
+- `CODE39`
+- `ITF`
+- `UPC`
+
+当前 `CODE128` 使用字符集 B，适合资产编号、面单号等可打印 ASCII 内容。EAN13、ITF 和 UPC 会按数字内容校验，后续会继续补齐更多条码格式细节和前端编辑约束。
 
 ### rect
 

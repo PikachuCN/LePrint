@@ -269,6 +269,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "barcoders"
+version = "2.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a3826fb6e98ec72c0c0db8c9a40af4932d16793021027469857e84c1b50a1e8f"
+
+[[package]]
 name = "base64"
 version = "0.21.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1958,6 +1964,7 @@ name = "label-print-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "barcoders",
  "base64 0.22.1",
  "chrono",
  "image",

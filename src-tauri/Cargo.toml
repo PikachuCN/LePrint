@@ -19,6 +19,7 @@ tauri-build = { version = "2.6.1", features = [] }
 
 [dependencies]
 axum = { version = "0.8.9", features = ["ws"] }
+barcoders = { version = "2.0.0", default-features = false, features = ["std", "svg"] }
 base64 = "0.22.1"
 chrono = { version = "0.4.44", features = ["serde"] }
 image = { version = "=0.25.6", default-features = false, features = ["png"] }

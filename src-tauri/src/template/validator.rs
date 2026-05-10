@@ -32,6 +32,7 @@ fn validate_component(
     let base = match component {
         LabelComponent::Text(component) => &component.base,
         LabelComponent::Qrcode(component) => &component.base,
+        LabelComponent::Barcode(component) => &component.base,
         LabelComponent::Rect(component) => &component.base,
     };
 
@@ -47,6 +48,19 @@ fn validate_component(
     if base.x_mm + base.width_mm > width_mm || base.y_mm + base.height_mm > height_mm {
         return Err(format!("组件 {} 超出标签范围", base.id));
     }
+    if let LabelComponent::Barcode(component) = component {
+        validate_barcode_format(component.format.as_deref(), &base.id)?;
+    }
 
+    Ok(())
+}
+
+fn validate_barcode_format(format: Option<&str>, component_id: &str) -> Result<(), String> {
+    let allowed = ["CODE128", "EAN13", "CODE39", "ITF", "UPC"];
+    if let Some(format) = format {
+        if !allowed.contains(&format.to_ascii_uppercase().as_str()) {
+            return Err(format!("组件 {component_id} 的条形码格式不受支持"));
+        }
+    }
     Ok(())
 }

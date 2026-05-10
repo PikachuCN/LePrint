@@ -6,6 +6,8 @@ use crate::template::{
     variable,
 };
 
+use super::barcode;
+
 pub fn build_label_html(
     template: &LabelTemplate,
     data: &Value,
@@ -128,6 +130,33 @@ fn component_html(component: &LabelComponent, data: &Value) -> Result<String, St
                 escape_html(&value),
                 style,
                 svg
+            ))
+        }
+        LabelComponent::Barcode(component) => {
+            let value = component
+                .binding
+                .as_deref()
+                .and_then(|binding| variable::resolve_binding(data, binding))
+                .or_else(|| component.value.clone())
+                .unwrap_or_default();
+            let mut style = base_style(&component.base);
+            style.push_str("display:flex;flex-direction:column;align-items:stretch;justify-content:center;background:#fff;");
+            let svg = barcode::barcode_svg(&value, component.format.as_deref())?;
+            let text = if component.show_text.unwrap_or(false) {
+                format!(
+                    "<div class=\"barcode-text\" style=\"font-size:7pt;text-align:center;line-height:1.1;white-space:nowrap;\">{}</div>",
+                    escape_html(&value)
+                )
+            } else {
+                String::new()
+            };
+            Ok(format!(
+                "<div class=\"cmp barcode\" data-cmp-id=\"{}\" data-barcode-value=\"{}\" style=\"{}\"><div style=\"flex:1;min-height:0;\">{}</div>{}</div>",
+                escape_html(&component.base.id),
+                escape_html(&value),
+                style,
+                svg,
+                text
             ))
         }
         LabelComponent::Rect(component) => {

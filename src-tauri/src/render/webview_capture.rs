@@ -16,7 +16,10 @@ use windows_sys::Win32::{
 };
 
 use crate::{
-    render::bitmap_ops::{mm_to_px, Bitmap},
+    render::{
+        barcode,
+        bitmap_ops::{mm_to_px, Bitmap},
+    },
     template::{
         schema::{BorderStyle, ComponentBase, LabelComponent, LabelTemplate, TemplateMode},
         variable,
@@ -220,6 +223,23 @@ impl GdiCanvas {
                     component.error_correction.as_deref(),
                 )
             }
+            LabelComponent::Barcode(component) => {
+                if component.base.visible == Some(false) {
+                    return Ok(());
+                }
+                let value = component
+                    .binding
+                    .as_deref()
+                    .and_then(|binding| variable::resolve_binding(data, binding))
+                    .or_else(|| component.value.clone())
+                    .unwrap_or_default();
+                self.draw_barcode(
+                    &component.base,
+                    &value,
+                    component.format.as_deref(),
+                    component.show_text.unwrap_or(false),
+                )
+            }
             LabelComponent::Rect(component) => {
                 if component.base.visible == Some(false) {
                     return Ok(());
@@ -387,6 +407,59 @@ impl GdiCanvas {
         Ok(())
     }
 
+    fn draw_barcode(
+        &self,
+        base: &ComponentBase,
+        value: &str,
+        format: Option<&str>,
+        show_text: bool,
+    ) -> Result<(), String> {
+        let encoded = barcode::encode_barcode(value, format)?;
+        let rect = self.base_rect(base);
+        let text_height = if show_text {
+            mm_to_px(3.0, self.dpi) as i32
+        } else {
+            0
+        };
+        let barcode_rect = RECT {
+            left: rect.left,
+            top: rect.top,
+            right: rect.right,
+            bottom: (rect.bottom - text_height).max(rect.top + 1),
+        };
+
+        self.fill_rect(rect, rgb(255, 255, 255))?;
+        draw_modules(self, barcode_rect, &encoded.modules)?;
+
+        if show_text {
+            let text_base = ComponentBase {
+                id: format!("{}_text", base.id),
+                x_mm: base.x_mm,
+                y_mm: base.y_mm + base.height_mm - 3.0,
+                width_mm: base.width_mm,
+                height_mm: 3.0,
+                name: None,
+                rotate: None,
+                visible: None,
+                z_index: None,
+            };
+            self.draw_text_box(
+                &text_base,
+                value,
+                6.0,
+                false,
+                false,
+                false,
+                None,
+                None,
+                Some("center"),
+                Some("middle"),
+            )?;
+        }
+
+        Ok(())
+    }
+
     fn fill_rect(&self, rect: RECT, color: u32) -> Result<(), String> {
         let brush = unsafe { CreateSolidBrush(color) };
         if brush.is_null() {
@@ -494,6 +567,34 @@ impl GdiCanvas {
             rgba_bytes: rgba,
         })
     }
+}
+
+fn draw_modules(canvas: &GdiCanvas, rect: RECT, modules: &[u8]) -> Result<(), String> {
+    if modules.is_empty() {
+        return Err("条形码编码结果为空".to_string());
+    }
+    let width = (rect.right - rect.left).max(1);
+    let height = (rect.bottom - rect.top).max(1);
+    let module_count = modules.len() as i32;
+
+    for (index, module) in modules.iter().enumerate() {
+        if *module != 1 {
+            continue;
+        }
+        let left = rect.left + ((index as i32 * width) / module_count);
+        let right = rect.left + (((index as i32 + 1) * width) / module_count).max(1);
+        canvas.fill_rect(
+            RECT {
+                left,
+                top: rect.top,
+                right: right.max(left + 1),
+                bottom: rect.top + height,
+            },
+            rgb(0, 0, 0),
+        )?;
+    }
+
+    Ok(())
 }
 
 impl Drop for GdiCanvas {

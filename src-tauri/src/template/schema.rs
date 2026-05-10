@@ -78,6 +78,7 @@ pub struct HtmlTemplate {
 pub enum LabelComponent {
     Text(Box<TextComponent>),
     Qrcode(Box<QrCodeComponent>),
+    Barcode(Box<BarcodeComponent>),
     Rect(Box<RectComponent>),
 }
 
@@ -113,6 +114,17 @@ pub struct QrCodeComponent {
     pub value: Option<String>,
     pub binding: Option<String>,
     pub error_correction: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BarcodeComponent {
+    #[serde(flatten)]
+    pub base: ComponentBase,
+    pub value: Option<String>,
+    pub binding: Option<String>,
+    pub format: Option<String>,
+    pub show_text: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
