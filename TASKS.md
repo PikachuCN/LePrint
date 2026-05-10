@@ -26,6 +26,7 @@
 - 2026-05-10：模板编辑器新增组件尺寸调整手柄和属性面板毫米精确输入；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
 - 2026-05-10：预览、导出最终 PNG 和打印任务渲染改为隐藏 WebView2 捕获链路，固定视口后等待 `window.__LABEL_READY__`，捕获 PNG 并转 RGBA 位图；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml`、`scripts/build-portable.ps1` 均已执行通过，已生成 `dist/label-print-server.exe`。
 - 2026-05-10：新增 OpenAI-compatible AI provider 本地配置、设置页入口和模板生成调用回退策略；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml`、`scripts/build-portable.ps1` 均已执行通过，已生成 `dist/label-print-server.exe`。
+- 2026-05-10：从 `dist/label-print-server.exe` 直接启动程序并完成自动验收：`/api/v1/health`、`/api/v1/service/info`、`/api/v1/printers`、`/api/v1/templates`、`/api/v1/ai/settings`、`/api/v1/openapi.json`、`/demo`、`/demo/js/label-print-client.js` 均返回正常；固定资产模板预览返回 `400x240` PNG dataUrl；已确认 `%APPDATA%/LabelPrintServer/` 下存在配置、日志和 SQLite 数据库。当前构建 SHA256：`99EC471FB7D8FE170D17AFEE59B1DA1278348D3E2D587DB7DC5BF77370300975`。
 
 ## Milestone 1：仓库与规范
 
@@ -227,14 +228,14 @@
 
 ## Milestone 18：最终便携 exe 验收
 
-- [ ] `dist/label-print-server.exe` 可独立运行。
-- [ ] 不依赖外部模板文件。
-- [ ] 不依赖外部 demo 文件。
-- [ ] 首次启动创建用户数据目录。
-- [ ] WebView2 缺失时有检测和安装引导。
-- [ ] API 服务正常。
-- [ ] UI 正常。
-- [ ] Demo 正常。
+- [x] `dist/label-print-server.exe` 可独立运行。
+- [x] 不依赖外部模板文件。
+- [x] 不依赖外部 demo 文件。
+- [x] 首次启动创建用户数据目录。
+- [x] WebView2 缺失时有检测和安装引导。
+- [x] API 服务正常。
+- [x] UI 正常。
+- [x] Demo 正常。
 - [ ] 打印正常。
 
 提交：`feat(release): produce portable single executable`
