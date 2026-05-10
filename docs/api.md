@@ -20,6 +20,8 @@ Authorization: Bearer <token>
 
 ## 统一错误响应
 
+主要业务接口会返回统一 JSON 错误结构。当前已接入打印机、模板、预览、最终 PNG 导出和打印任务等常用路径；少量服务设置类接口仍会逐步迁移。
+
 ```json
 {
   "ok": false,
@@ -27,6 +29,21 @@ Authorization: Bearer <token>
     "code": "INTERNAL_ERROR",
     "message": "服务内部错误",
     "details": {}
+  }
+}
+```
+
+`details` 用于放置不含敏感数据的定位信息，例如：
+
+```json
+{
+  "ok": false,
+  "error": {
+    "code": "TEMPLATE_NOT_FOUND",
+    "message": "未找到模板",
+    "details": {
+      "templateId": "asset-50x30"
+    }
   }
 }
 ```

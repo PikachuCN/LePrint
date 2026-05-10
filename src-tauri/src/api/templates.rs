@@ -1,7 +1,7 @@
 use axum::{
     extract::{Path, State},
     http::StatusCode,
-    response::{IntoResponse, Response},
+    response::Response,
     Json,
 };
 use base64::Engine;
@@ -12,6 +12,7 @@ use std::fs;
 
 use crate::{
     api::routes::ApiState,
+    error::{self, ErrorCode},
     render::{
         bitmap_ops::{
             bitmap_to_png_bytes, bitmap_to_png_data_url, transform_bitmap, Bitmap, BitmapCrop,
@@ -129,7 +130,7 @@ pub async fn list(State(state): State<ApiState>) -> Result<Json<TemplateListResp
     let items = state
         .database
         .list_templates()
-        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+        .map_err(|error| internal_error(error.to_string()))?;
 
     Ok(Json(TemplateListResponse { items }))
 }
@@ -140,7 +141,7 @@ pub async fn export_all(
     let templates = state
         .database
         .list_templates()
-        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+        .map_err(|error| internal_error(error.to_string()))?;
 
     Ok(Json(export_response(templates)))
 }
@@ -152,8 +153,8 @@ pub async fn export_one(
     let template = state
         .database
         .get_template(&template_id)
-        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
-        .ok_or_else(|| error_response(StatusCode::NOT_FOUND, "未找到模板".to_string()))?;
+        .map_err(|error| internal_error(error.to_string()))?
+        .ok_or_else(|| template_not_found(&template_id))?;
 
     Ok(Json(export_response(vec![template])))
 }
@@ -164,8 +165,9 @@ pub async fn import_templates(
 ) -> Result<Json<TemplateImportResponse>, Response> {
     let (templates, overwrite) = import_payload(request);
     if templates.is_empty() {
-        return Err(error_response(
+        return Err(error::api_error(
             StatusCode::BAD_REQUEST,
+            ErrorCode::InvalidTemplate,
             "导入文件中没有模板".to_string(),
         ));
     }
@@ -181,7 +183,7 @@ pub async fn import_templates(
         let exists = state
             .database
             .get_template(&template.id)
-            .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+            .map_err(|error| internal_error(error.to_string()))?
             .is_some();
         if exists && !overwrite {
             response.skipped += 1;
@@ -226,7 +228,7 @@ pub async fn create(
     state
         .database
         .upsert_template(&template)
-        .map_err(|error| error_response(StatusCode::BAD_REQUEST, error.to_string()))?;
+        .map_err(|error| invalid_template(error.to_string()))?;
 
     Ok(Json(template))
 }
@@ -238,8 +240,8 @@ pub async fn get(
     let template = state
         .database
         .get_template(&template_id)
-        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
-        .ok_or_else(|| error_response(StatusCode::NOT_FOUND, "未找到模板".to_string()))?;
+        .map_err(|error| internal_error(error.to_string()))?
+        .ok_or_else(|| template_not_found(&template_id))?;
 
     Ok(Json(template))
 }
@@ -249,8 +251,7 @@ pub async fn preview(
     Json(request): Json<PreviewRequest>,
 ) -> Result<Json<PreviewResponse>, Response> {
     let bitmap = render_bitmap_for_request(&state, request).await?;
-    let data_url = bitmap_to_png_data_url(&bitmap)
-        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error))?;
+    let data_url = bitmap_to_png_data_url(&bitmap).map_err(bitmap_process_failed)?;
 
     Ok(Json(PreviewResponse {
         image_format: "png",
@@ -266,10 +267,8 @@ pub async fn export_rendered_png(
 ) -> Result<Json<RenderExportResponse>, Response> {
     let template_id = request.template_id.clone();
     let bitmap = render_bitmap_for_request(&state, request).await?;
-    let png_bytes = bitmap_to_png_bytes(&bitmap)
-        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error))?;
-    fs::create_dir_all(&state.temp_dir)
-        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    let png_bytes = bitmap_to_png_bytes(&bitmap).map_err(bitmap_process_failed)?;
+    fs::create_dir_all(&state.temp_dir).map_err(|error| internal_error(error.to_string()))?;
 
     let file_name = format!(
         "render-{}-{}.png",
@@ -277,8 +276,7 @@ pub async fn export_rendered_png(
         Utc::now().timestamp_millis()
     );
     let path = state.temp_dir.join(&file_name);
-    fs::write(&path, &png_bytes)
-        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+    fs::write(&path, &png_bytes).map_err(|error| internal_error(error.to_string()))?;
 
     Ok(Json(RenderExportResponse {
         image_format: "png",
@@ -302,7 +300,7 @@ pub async fn update(
     state
         .database
         .upsert_template(&template)
-        .map_err(|error| error_response(StatusCode::BAD_REQUEST, error.to_string()))?;
+        .map_err(|error| invalid_template(error.to_string()))?;
 
     Ok(Json(template))
 }
@@ -314,20 +312,42 @@ pub async fn delete(
     let deleted = state
         .database
         .delete_template(&template_id)
-        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+        .map_err(|error| internal_error(error.to_string()))?;
 
     if deleted {
         Ok(StatusCode::NO_CONTENT)
     } else {
-        Err(error_response(
-            StatusCode::NOT_FOUND,
-            "未找到模板".to_string(),
-        ))
+        Err(template_not_found(&template_id))
     }
 }
 
-fn error_response(status: StatusCode, message: String) -> Response {
-    (status, message).into_response()
+fn internal_error(message: String) -> Response {
+    error::api_error(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        ErrorCode::InternalError,
+        message,
+    )
+}
+
+fn invalid_template(message: String) -> Response {
+    error::api_error(StatusCode::BAD_REQUEST, ErrorCode::InvalidTemplate, message)
+}
+
+fn bitmap_process_failed(message: String) -> Response {
+    error::api_error(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        ErrorCode::BitmapProcessFailed,
+        message,
+    )
+}
+
+fn template_not_found(template_id: &str) -> Response {
+    error::api_error_with_details(
+        StatusCode::NOT_FOUND,
+        ErrorCode::TemplateNotFound,
+        "未找到模板",
+        json!({ "templateId": template_id }),
+    )
 }
 
 async fn render_bitmap_for_request(
@@ -337,8 +357,8 @@ async fn render_bitmap_for_request(
     let template = state
         .database
         .get_template(&request.template_id)
-        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
-        .ok_or_else(|| error_response(StatusCode::NOT_FOUND, "未找到模板".to_string()))?;
+        .map_err(|error| internal_error(error.to_string()))?
+        .ok_or_else(|| template_not_found(&request.template_id))?;
     let data = if request.data.is_null() {
         json!({})
     } else {
@@ -346,11 +366,15 @@ async fn render_bitmap_for_request(
     };
 
     let _html = html_builder::build_label_html(&template, &data, request.options.debug_grid)
-        .map_err(|error| error_response(StatusCode::BAD_REQUEST, error))?;
-    let bitmap = render_preview_bitmap(&template, &data, false)
-        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error))?;
-    transform_bitmap(&bitmap, &bitmap_options(&request.options))
-        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error))
+        .map_err(invalid_template)?;
+    let bitmap = render_preview_bitmap(&template, &data, false).map_err(|message| {
+        error::api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            ErrorCode::WebviewCaptureFailed,
+            message,
+        )
+    })?;
+    transform_bitmap(&bitmap, &bitmap_options(&request.options)).map_err(bitmap_process_failed)
 }
 
 fn export_response(templates: Vec<LabelTemplate>) -> TemplateExportResponse {

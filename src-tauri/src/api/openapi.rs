@@ -1083,14 +1083,44 @@ fn schemas() -> Value {
         },
         "ErrorResponse": {
             "type": "object",
+            "required": ["ok", "error"],
             "properties": {
                 "ok": { "type": "boolean", "const": false },
                 "error": {
                     "type": "object",
+                    "required": ["code", "message", "details"],
                     "properties": {
-                        "code": { "type": "string" },
+                        "code": {
+                            "type": "string",
+                            "enum": [
+                                "SERVICE_NOT_READY",
+                                "UNAUTHORIZED",
+                                "FORBIDDEN_ORIGIN",
+                                "INVALID_TEMPLATE",
+                                "INVALID_DATA",
+                                "TEMPLATE_NOT_FOUND",
+                                "PRINTER_NOT_FOUND",
+                                "PRINTER_OFFLINE",
+                                "PAPER_NOT_SUPPORTED",
+                                "CUSTOM_PAPER_FAILED",
+                                "WEBVIEW2_NOT_FOUND",
+                                "WEBVIEW2_INSTALL_FAILED",
+                                "RENDER_TIMEOUT",
+                                "WEBVIEW_CAPTURE_FAILED",
+                                "BITMAP_PROCESS_FAILED",
+                                "GDI_START_DOC_FAILED",
+                                "GDI_START_PAGE_FAILED",
+                                "GDI_DRAW_FAILED",
+                                "GDI_END_DOC_FAILED",
+                                "JOB_CANCELLED",
+                                "INTERNAL_ERROR"
+                            ]
+                        },
                         "message": { "type": "string" },
-                        "details": { "type": "object" }
+                        "details": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
                     }
                 }
             }
@@ -1111,5 +1141,12 @@ mod tests {
         assert!(spec["paths"]["/templates/preview"].is_object());
         assert!(spec["paths"]["/print/jobs"].is_object());
         assert!(spec["components"]["schemas"]["LabelTemplate"].is_object());
+        assert!(
+            spec["components"]["schemas"]["ErrorResponse"]["properties"]["error"]["properties"]
+                ["code"]["enum"]
+                .as_array()
+                .expect("错误码枚举应存在")
+                .contains(&json!("PRINTER_NOT_FOUND"))
+        );
     }
 }

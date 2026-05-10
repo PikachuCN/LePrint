@@ -1,7 +1,7 @@
 use axum::{
     extract::{Path, State},
     http::StatusCode,
-    response::{IntoResponse, Response},
+    response::Response,
     Json,
 };
 use chrono::Utc;
@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 
 use crate::{
     api::{routes::ApiState, templates, websocket},
+    error::{self, ErrorCode},
     print::{
         backend::{PrintBitmapJob, PrintJobStatus, PrinterBackend},
         paper::PaperSize,
@@ -104,7 +105,7 @@ pub async fn enqueue_print_job(
     request: CreatePrintJobRequest,
 ) -> Result<Json<CreatePrintJobResponse>, Response> {
     let template = resolve_template(&state, &request)
-        .map_err(|(status, message)| error_response(status, message))?;
+        .map_err(|(status, code, message)| api_error(status, code, message))?;
     let items = if request.data.is_empty() {
         vec![json!({})]
     } else {
@@ -112,8 +113,13 @@ pub async fn enqueue_print_job(
     };
     let job_id = format!("job_{}", Utc::now().timestamp_millis());
     let created_at = Utc::now().to_rfc3339();
-    let request_json = serde_json::to_string(&request)
-        .map_err(|error| error_response(StatusCode::BAD_REQUEST, error.to_string()))?;
+    let request_json = serde_json::to_string(&request).map_err(|error| {
+        api_error(
+            StatusCode::BAD_REQUEST,
+            ErrorCode::InvalidData,
+            error.to_string(),
+        )
+    })?;
     state
         .database
         .insert_print_job(&StoredPrintJob {
@@ -129,7 +135,7 @@ pub async fn enqueue_print_job(
             created_at: created_at.clone(),
             updated_at: created_at,
         })
-        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+        .map_err(|error| internal_error(error.to_string()))?;
     state
         .job_queue
         .insert(job_id.clone(), request.printer_name.clone(), items.len());
@@ -314,7 +320,7 @@ pub async fn get(
     let status = state
         .database
         .get_print_job(&job_id)
-        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+        .map_err(|error| internal_error(error.to_string()))?
         .map(|job| {
             let response = PrintJobStatusResponse {
                 job_id: job.id,
@@ -369,20 +375,32 @@ pub async fn cancel(
     let backend = WindowsPrinterBackend;
     backend
         .cancel_job(&job_id)
-        .map_err(|error| error_response(StatusCode::BAD_REQUEST, error))?;
+        .map_err(|message| api_error(StatusCode::BAD_REQUEST, ErrorCode::JobCancelled, message))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 fn resolve_template(
     state: &ApiState,
     request: &CreatePrintJobRequest,
-) -> Result<LabelTemplate, (StatusCode, String)> {
+) -> Result<LabelTemplate, (StatusCode, ErrorCode, String)> {
     if let Some(template_id) = &request.template_id {
         return state
             .database
             .get_template(template_id)
-            .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
-            .ok_or_else(|| (StatusCode::NOT_FOUND, "未找到模板".to_string()));
+            .map_err(|error| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    ErrorCode::InternalError,
+                    error.to_string(),
+                )
+            })?
+            .ok_or_else(|| {
+                (
+                    StatusCode::NOT_FOUND,
+                    ErrorCode::TemplateNotFound,
+                    "未找到模板".to_string(),
+                )
+            });
     }
 
     let paper = request.options.paper.as_ref();
@@ -391,6 +409,7 @@ fn resolve_template(
     let html = request.html.clone().ok_or_else(|| {
         (
             StatusCode::BAD_REQUEST,
+            ErrorCode::InvalidData,
             "缺少 templateId 或 html".to_string(),
         )
     })?;
@@ -436,8 +455,16 @@ fn bitmap_options(options: &PrintJobOptions) -> BitmapTransformOptions {
     }
 }
 
-fn error_response(status: StatusCode, message: String) -> Response {
-    (status, message).into_response()
+fn api_error(status: StatusCode, code: ErrorCode, message: String) -> Response {
+    error::api_error(status, code, message)
+}
+
+fn internal_error(message: String) -> Response {
+    error::api_error(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        ErrorCode::InternalError,
+        message,
+    )
 }
 
 fn default_copies() -> u32 {
