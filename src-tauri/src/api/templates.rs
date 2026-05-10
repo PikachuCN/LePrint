@@ -4,15 +4,18 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
+use base64::Engine;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::fs;
 
 use crate::{
     api::routes::ApiState,
     render::{
         bitmap_ops::{
-            bitmap_to_png_data_url, transform_bitmap, BitmapCrop, BitmapTransformOptions,
+            bitmap_to_png_bytes, bitmap_to_png_data_url, transform_bitmap, Bitmap, BitmapCrop,
+            BitmapTransformOptions,
         },
         html_builder,
         webview_capture::render_preview_bitmap,
@@ -108,6 +111,17 @@ pub struct PreviewResponse {
     pub image_format: &'static str,
     pub width_px: u32,
     pub height_px: u32,
+    pub data_url: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenderExportResponse {
+    pub image_format: &'static str,
+    pub width_px: u32,
+    pub height_px: u32,
+    pub file_name: String,
+    pub path: String,
     pub data_url: String,
 }
 
@@ -234,23 +248,7 @@ pub async fn preview(
     State(state): State<ApiState>,
     Json(request): Json<PreviewRequest>,
 ) -> Result<Json<PreviewResponse>, Response> {
-    let template = state
-        .database
-        .get_template(&request.template_id)
-        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
-        .ok_or_else(|| error_response(StatusCode::NOT_FOUND, "未找到模板".to_string()))?;
-    let data = if request.data.is_null() {
-        json!({})
-    } else {
-        request.data
-    };
-
-    let _html = html_builder::build_label_html(&template, &data, request.options.debug_grid)
-        .map_err(|error| error_response(StatusCode::BAD_REQUEST, error))?;
-    let bitmap = render_preview_bitmap(&template, &data, false)
-        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error))?;
-    let bitmap = transform_bitmap(&bitmap, &bitmap_options(&request.options))
-        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error))?;
+    let bitmap = render_bitmap_for_request(&state, request).await?;
     let data_url = bitmap_to_png_data_url(&bitmap)
         .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error))?;
 
@@ -259,6 +257,39 @@ pub async fn preview(
         width_px: bitmap.width_px,
         height_px: bitmap.height_px,
         data_url,
+    }))
+}
+
+pub async fn export_rendered_png(
+    State(state): State<ApiState>,
+    Json(request): Json<PreviewRequest>,
+) -> Result<Json<RenderExportResponse>, Response> {
+    let template_id = request.template_id.clone();
+    let bitmap = render_bitmap_for_request(&state, request).await?;
+    let png_bytes = bitmap_to_png_bytes(&bitmap)
+        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error))?;
+    fs::create_dir_all(&state.temp_dir)
+        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+
+    let file_name = format!(
+        "render-{}-{}.png",
+        sanitize_file_part(&template_id),
+        Utc::now().timestamp_millis()
+    );
+    let path = state.temp_dir.join(&file_name);
+    fs::write(&path, &png_bytes)
+        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+
+    Ok(Json(RenderExportResponse {
+        image_format: "png",
+        width_px: bitmap.width_px,
+        height_px: bitmap.height_px,
+        file_name,
+        path: path.display().to_string(),
+        data_url: format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(png_bytes)
+        ),
     }))
 }
 
@@ -299,6 +330,29 @@ fn error_response(status: StatusCode, message: String) -> Response {
     (status, message).into_response()
 }
 
+async fn render_bitmap_for_request(
+    state: &ApiState,
+    request: PreviewRequest,
+) -> Result<Bitmap, Response> {
+    let template = state
+        .database
+        .get_template(&request.template_id)
+        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+        .ok_or_else(|| error_response(StatusCode::NOT_FOUND, "未找到模板".to_string()))?;
+    let data = if request.data.is_null() {
+        json!({})
+    } else {
+        request.data
+    };
+
+    let _html = html_builder::build_label_html(&template, &data, request.options.debug_grid)
+        .map_err(|error| error_response(StatusCode::BAD_REQUEST, error))?;
+    let bitmap = render_preview_bitmap(&template, &data, false)
+        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error))?;
+    transform_bitmap(&bitmap, &bitmap_options(&request.options))
+        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error))
+}
+
 fn export_response(templates: Vec<LabelTemplate>) -> TemplateExportResponse {
     TemplateExportResponse {
         app: "label-print-server",
@@ -316,6 +370,19 @@ fn import_payload(request: TemplateImportRequest) -> (Vec<LabelTemplate>, bool) 
         TemplateImportRequest::Multiple(templates) => (templates, true),
         TemplateImportRequest::Single(template) => (vec![*template], true),
     }
+}
+
+fn sanitize_file_part(value: &str) -> String {
+    value
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_') {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .collect()
 }
 
 fn bitmap_options(options: &PreviewOptions) -> BitmapTransformOptions {

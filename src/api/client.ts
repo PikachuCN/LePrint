@@ -5,6 +5,7 @@ import type {
   LabelTemplate,
   PrintHistoryResponse,
   PrinterListResponse,
+  RenderExportResponse,
   TemplateExportResponse,
   TemplateImportResponse,
   TemplateListResponse,
@@ -122,6 +123,20 @@ export async function previewTemplate(
     throw new Error(`预览模板失败：${response.status}`);
   }
   return response.json() as Promise<TemplatePreviewResponse>;
+}
+
+export async function exportRenderedPng(
+  request: TemplatePreviewRequest,
+): Promise<RenderExportResponse> {
+  const response = await fetch(`${baseUrl}/templates/render/export`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+  if (!response.ok) {
+    throw new Error(`导出最终 PNG 失败：${response.status}`);
+  }
+  return response.json() as Promise<RenderExportResponse>;
 }
 
 export async function getPrintHistory(page = 1, pageSize = 20): Promise<PrintHistoryResponse> {

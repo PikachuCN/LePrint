@@ -118,6 +118,11 @@ export interface TemplatePreviewResponse {
   dataUrl: string;
 }
 
+export interface RenderExportResponse extends TemplatePreviewResponse {
+  fileName: string;
+  path: string;
+}
+
 export type PrintJobStatus =
   | 'queued'
   | 'rendering'

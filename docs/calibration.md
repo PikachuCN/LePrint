@@ -8,3 +8,11 @@
 - 可打印区域
 - 每台打印机和纸张维度独立保存校准参数
 - 导出预览 PNG 和最终打印 PNG
+
+当前调试页已经支持导出预览 PNG 和最终 PNG。最终 PNG 会写入：
+
+```text
+%TEMP%/LabelPrintServer/
+```
+
+建议在调整 `offsetXmm`、`offsetYmm`、`scaleX`、`scaleY`、`rotation`、`mirrorX`、`mirrorY` 时同时保存最终 PNG，用于和实际打印结果对照。

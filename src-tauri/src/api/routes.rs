@@ -3,6 +3,8 @@ use axum::{
     routing::{get, post},
     Router,
 };
+use std::path::PathBuf;
+
 use tower_http::cors::{Any, CorsLayer};
 
 use crate::{config::SecurityConfig, security, storage::db::Database};
@@ -14,6 +16,7 @@ pub struct ApiState {
     pub security: SecurityConfig,
     pub database: Database,
     pub events: super::websocket::EventSender,
+    pub temp_dir: PathBuf,
 }
 
 pub fn router(state: ApiState) -> Router {
@@ -49,6 +52,10 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/api/v1/templates/preview",
             get(health::health).post(templates::preview),
+        )
+        .route(
+            "/api/v1/templates/render/export",
+            post(templates::export_rendered_png),
         )
         .route(
             "/api/v1/templates/{templateId}/export",

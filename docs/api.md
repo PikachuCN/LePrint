@@ -592,6 +592,50 @@ Content-Type: application/json
 
 `options` 当前支持调试网格、旋转、镜像、缩放、毫米偏移和像素裁剪。后续打印任务会复用同一套 BitmapOps。
 
+## POST /templates/render/export
+
+导出最终渲染 PNG。该接口与预览接口使用同样的请求体，但会把经过 BitmapOps 处理后的 PNG 写入 `%TEMP%/LabelPrintServer/`，并同时返回 `dataUrl` 便于网页下载。
+
+请求示例：
+
+```http
+POST /api/v1/templates/render/export HTTP/1.1
+Host: 127.0.0.1:17888
+Content-Type: application/json
+```
+
+```json
+{
+  "templateId": "asset-50x30",
+  "data": {
+    "assetCode": "FA-2026-0001",
+    "assetName": "ThinkPad X1",
+    "department": "IT 部门"
+  },
+  "options": {
+    "debugGrid": true,
+    "rotation": 0,
+    "mirrorX": false,
+    "mirrorY": false
+  }
+}
+```
+
+响应示例：
+
+```json
+{
+  "imageFormat": "png",
+  "widthPx": 400,
+  "heightPx": 240,
+  "fileName": "render-asset-50x30-1788888888888.png",
+  "path": "C:\\Users\\tester\\AppData\\Local\\Temp\\LabelPrintServer\\render-asset-50x30-1788888888888.png",
+  "dataUrl": "data:image/png;base64,..."
+}
+```
+
+该接口主要用于打印调试、校准和问题排查。当前 PNG 仍由 Rust GDI 预览画布生成；后续隐藏 WebView2 捕获接入后会切换为真实 WebView2 渲染位图。
+
 ## POST /print/jobs
 
 创建打印任务。当前版本会同步渲染位图并通过 Windows GDI 发送到指定打印机；后续任务队列里程碑会改为异步队列、进度推送和历史记录。

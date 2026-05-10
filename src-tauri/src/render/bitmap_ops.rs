@@ -90,6 +90,12 @@ pub fn transform_bitmap(
 }
 
 pub fn bitmap_to_png_data_url(bitmap: &Bitmap) -> Result<String, String> {
+    let bytes = bitmap_to_png_bytes(bitmap)?;
+
+    Ok(format!("data:image/png;base64,{}", STANDARD.encode(bytes)))
+}
+
+pub fn bitmap_to_png_bytes(bitmap: &Bitmap) -> Result<Vec<u8>, String> {
     let _dpi = (bitmap.dpi_x, bitmap.dpi_y);
     let image = ImageBuffer::<Rgba<u8>, _>::from_raw(
         bitmap.width_px,
@@ -103,10 +109,7 @@ pub fn bitmap_to_png_data_url(bitmap: &Bitmap) -> Result<String, String> {
         .write_to(&mut bytes, ImageFormat::Png)
         .map_err(|error| format!("编码 PNG 失败：{error}"))?;
 
-    Ok(format!(
-        "data:image/png;base64,{}",
-        STANDARD.encode(bytes.into_inner())
-    ))
+    Ok(bytes.into_inner())
 }
 
 fn validate_bitmap(bitmap: &Bitmap) -> Result<(), String> {

@@ -26,6 +26,8 @@ Template/Data → HTML → WebView2 隐藏渲染 → Bitmap 位图 → 旋转/�
 - `crop`
 - `debugGrid`
 
+调试页已接入最终 PNG 导出能力。`POST /api/v1/templates/render/export` 会把当前渲染结果写入 `%TEMP%/LabelPrintServer/`，同时返回 `dataUrl`，便于对比预览图、最终位图和实际打印输出。
+
 ## Windows GDI 打印
 
 当前版本已实现第一版 GDI 位图打印：

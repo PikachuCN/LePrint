@@ -39,6 +39,7 @@ pub fn run() {
                 security: app_config.security.clone(),
                 database: database.clone(),
                 events: events.clone(),
+                temp_dir: paths.temp_dir.clone(),
             });
             tray::create_tray(app.handle())?;
             Ok(())

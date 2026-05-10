@@ -10,6 +10,7 @@
 - 2026-05-10：新增模板导入导出 API 和模板列表页操作；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
 - 2026-05-10：新增条形码组件 Schema、HTML SVG 生成和 GDI 预览绘制；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
 - 2026-05-10：新增文本自动缩放字体的 HTML 和 GDI 预览实现；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
+- 2026-05-10：新增最终渲染 PNG 导出 API 和调试页下载入口；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
 
 ## Milestone 1：仓库与规范
 
@@ -120,7 +121,7 @@
 - [ ] 捕获 PNG。
 - [ ] 转 RGBA 位图。
 - [ ] 支持渲染超时。
-- [ ] 支持导出最终打印 PNG。
+- [x] 支持导出最终打印 PNG。
 
 提交：`feat(render): capture bitmap from hidden webview2`
 
@@ -183,7 +184,7 @@
 - [ ] 可打印区域显示。
 - [ ] 校准页。
 - [ ] 打印机 + 纸张维度保存校准参数。
-- [ ] 导出预览 PNG 和最终打印 PNG。
+- [x] 导出预览 PNG 和最终打印 PNG。
 
 提交：`feat(debug): add print calibration tools`
 
