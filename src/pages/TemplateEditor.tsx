@@ -15,7 +15,7 @@ import {
 } from '@arco-design/web-react';
 import { IconEye, IconRobot, IconSave } from '@arco-design/web-react/icon';
 import type { CSSProperties } from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { generateTemplate, getTemplates, previewTemplate, saveTemplate } from '../api/client';
 import type { LabelTemplate } from '../api/types';
 
@@ -37,10 +37,13 @@ export function TemplateEditor() {
   const [templates, setTemplates] = useState<LabelTemplate[]>([]);
   const [activeTemplateId, setActiveTemplateId] = useState('');
   const [selectedComponentId, setSelectedComponentId] = useState('');
+  const [dirty, setDirty] = useState(false);
   const [previewUrl, setPreviewUrl] = useState('');
   const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [loadingPreview, setLoadingPreview] = useState(false);
+  const [savingLayout, setSavingLayout] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const canvasRef = useRef<HTMLDivElement | null>(null);
   const [testData, setTestData] = useState(
     JSON.stringify(
       {
@@ -93,6 +96,30 @@ export function TemplateEditor() {
       Message.error(error instanceof Error ? error.message : '读取模板失败');
     } finally {
       setLoadingTemplates(false);
+    }
+  }
+
+  async function saveLayout() {
+    if (!activeTemplate) {
+      Message.warning('请先选择模板');
+      return;
+    }
+
+    setSavingLayout(true);
+    try {
+      const template = {
+        ...activeTemplate,
+        updatedAt: new Date().toISOString(),
+      };
+      await saveTemplate(template);
+      setDirty(false);
+      Message.success('模板布局已保存');
+      await loadTemplates();
+      setActiveTemplateId(template.id);
+    } catch (error) {
+      Message.error(error instanceof Error ? error.message : '保存模板失败');
+    } finally {
+      setSavingLayout(false);
     }
   }
 
@@ -149,6 +176,69 @@ export function TemplateEditor() {
     }
   }
 
+  function moveComponent(componentId: string, nextXmm: number, nextYmm: number) {
+    if (!activeTemplate) {
+      return;
+    }
+    const nextTemplate = {
+      ...activeTemplate,
+      components: activeTemplate.components.map((component) => {
+        if (component.id !== componentId) {
+          return component;
+        }
+        return {
+          ...component,
+          xMm: roundMm(nextXmm),
+          yMm: roundMm(nextYmm),
+        };
+      }),
+    };
+
+    setTemplates((current) =>
+      current.map((template) => (template.id === nextTemplate.id ? nextTemplate : template)),
+    );
+    setDirty(true);
+  }
+
+  function startDrag(component: EditorComponent, event: React.PointerEvent<HTMLButtonElement>) {
+    if (!activeTemplate || !canvasMetrics || !canvasRef.current) {
+      return;
+    }
+
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setSelectedComponentId(component.id);
+
+    const canvasRect = canvasRef.current.getBoundingClientRect();
+    const mmToPx = canvasMetrics.mmToPx;
+    const templateWidthMm = activeTemplate.size.widthMm;
+    const templateHeightMm = activeTemplate.size.heightMm;
+    const pointerOffsetXmm = (event.clientX - canvasRect.left) / mmToPx - component.xMm;
+    const pointerOffsetYmm = (event.clientY - canvasRect.top) / mmToPx - component.yMm;
+
+    function handlePointerMove(moveEvent: PointerEvent) {
+      const snapMm = moveEvent.shiftKey ? 5 : 1;
+      const rawXmm = (moveEvent.clientX - canvasRect.left) / mmToPx - pointerOffsetXmm;
+      const rawYmm = (moveEvent.clientY - canvasRect.top) / mmToPx - pointerOffsetYmm;
+      const maxXmm = templateWidthMm - component.widthMm;
+      const maxYmm = templateHeightMm - component.heightMm;
+
+      moveComponent(
+        component.id,
+        snapToGrid(clamp(rawXmm, 0, maxXmm), snapMm),
+        snapToGrid(clamp(rawYmm, 0, maxYmm), snapMm),
+      );
+    }
+
+    function handlePointerUp() {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+    }
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp, { once: true });
+  }
+
   return (
     <Grid.Row gutter={[16, 16]}>
       <Grid.Col xs={24} lg={6}>
@@ -169,6 +259,7 @@ export function TemplateEditor() {
             <Button icon={<IconRobot />} loading={generating} onClick={generateAssetTemplate}>
               AI 生成固定资产模板
             </Button>
+            <Paragraph type="secondary">拖动画布组件默认按 1mm 吸附，按住 Shift 按 5mm 吸附。</Paragraph>
             <List
               size="small"
               bordered={false}
@@ -201,7 +292,7 @@ export function TemplateEditor() {
               <Button icon={<IconEye />} loading={loadingPreview} onClick={loadPreview}>
                 预览
               </Button>
-              <Button icon={<IconSave />} disabled>
+              <Button icon={<IconSave />} loading={savingLayout} disabled={!dirty} onClick={saveLayout}>
                 保存布局
               </Button>
             </Space>
@@ -212,6 +303,7 @@ export function TemplateEditor() {
               <div className="editor-canvas-wrap">
                 <div
                   className="editor-label-canvas"
+                  ref={canvasRef}
                   style={canvasStyle(canvasMetrics.widthPx, canvasMetrics.heightPx, canvasMetrics.mmToPx)}
                 >
                   {components.map((component) => (
@@ -224,7 +316,7 @@ export function TemplateEditor() {
                           : 'editor-component'
                       }
                       style={componentStyle(component, canvasMetrics.mmToPx)}
-                      onClick={() => setSelectedComponentId(component.id)}
+                      onPointerDown={(event) => startDrag(component, event)}
                     >
                       <span>{componentLabel(component)}</span>
                     </button>
@@ -251,10 +343,10 @@ export function TemplateEditor() {
               data={[
                 { label: '组件 ID', value: selectedComponent.id },
                 { label: '类型', value: componentTypeName(selectedComponent.type) },
-                    { label: 'X', value: `${selectedComponent.xMm} mm` },
-                    { label: 'Y', value: `${selectedComponent.yMm} mm` },
-                    { label: '宽度', value: `${selectedComponent.widthMm} mm` },
-                    { label: '高度', value: `${selectedComponent.heightMm} mm` },
+                { label: 'X', value: `${selectedComponent.xMm} mm` },
+                { label: 'Y', value: `${selectedComponent.yMm} mm` },
+                { label: '宽度', value: `${selectedComponent.widthMm} mm` },
+                { label: '高度', value: `${selectedComponent.heightMm} mm` },
                 { label: '绑定字段', value: textValue(selectedComponent.binding) },
               ]}
             />
@@ -351,4 +443,16 @@ function normalizeComponent(component: Record<string, unknown>): EditorComponent
     text: typeof component.text === 'string' ? component.text : undefined,
     binding: typeof component.binding === 'string' ? component.binding : undefined,
   };
+}
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(Math.max(value, min), Math.max(min, max));
+}
+
+function snapToGrid(value: number, gridMm: number) {
+  return Math.round(value / gridMm) * gridMm;
+}
+
+function roundMm(value: number) {
+  return Number(value.toFixed(2));
 }
