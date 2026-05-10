@@ -121,15 +121,15 @@
 
 ## Milestone 11：位图处理
 
-- [ ] rotate。
-- [ ] mirrorX。
-- [ ] mirrorY。
-- [ ] scaleX。
-- [ ] scaleY。
-- [ ] offsetXmm。
-- [ ] offsetYmm。
-- [ ] crop。
-- [ ] debug grid。
+- [x] rotate。
+- [x] mirrorX。
+- [x] mirrorY。
+- [x] scaleX。
+- [x] scaleY。
+- [x] offsetXmm。
+- [x] offsetYmm。
+- [x] crop。
+- [x] debug grid。
 
 提交：`feat(bitmap): add print bitmap transformations`
 

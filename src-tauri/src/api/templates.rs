@@ -10,7 +10,11 @@ use serde_json::{json, Value};
 use crate::{
     api::routes::ApiState,
     render::{
-        bitmap_ops::bitmap_to_png_data_url, html_builder, webview_capture::render_preview_bitmap,
+        bitmap_ops::{
+            bitmap_to_png_data_url, transform_bitmap, BitmapCrop, BitmapTransformOptions,
+        },
+        html_builder,
+        webview_capture::render_preview_bitmap,
     },
     template::schema::LabelTemplate,
 };
@@ -36,6 +40,23 @@ pub struct PreviewRequest {
 pub struct PreviewOptions {
     #[serde(default)]
     pub debug_grid: bool,
+    pub rotation: Option<u16>,
+    pub mirror_x: Option<bool>,
+    pub mirror_y: Option<bool>,
+    pub scale_x: Option<f64>,
+    pub scale_y: Option<f64>,
+    pub offset_x_mm: Option<f64>,
+    pub offset_y_mm: Option<f64>,
+    pub crop: Option<PreviewCrop>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewCrop {
+    pub x_px: u32,
+    pub y_px: u32,
+    pub width_px: u32,
+    pub height_px: u32,
 }
 
 #[derive(Debug, Serialize)]
@@ -98,7 +119,9 @@ pub async fn preview(
 
     let _html = html_builder::build_label_html(&template, &data, request.options.debug_grid)
         .map_err(|error| error_response(StatusCode::BAD_REQUEST, error))?;
-    let bitmap = render_preview_bitmap(&template, &data, request.options.debug_grid)
+    let bitmap = render_preview_bitmap(&template, &data, false)
+        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error))?;
+    let bitmap = transform_bitmap(&bitmap, &bitmap_options(&request.options))
         .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error))?;
     let data_url = bitmap_to_png_data_url(&bitmap)
         .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error))?;
@@ -146,4 +169,23 @@ pub async fn delete(
 
 fn error_response(status: StatusCode, message: String) -> Response {
     (status, message).into_response()
+}
+
+fn bitmap_options(options: &PreviewOptions) -> BitmapTransformOptions {
+    BitmapTransformOptions {
+        rotation: options.rotation.unwrap_or(0),
+        mirror_x: options.mirror_x.unwrap_or(false),
+        mirror_y: options.mirror_y.unwrap_or(false),
+        scale_x: options.scale_x.unwrap_or(1.0),
+        scale_y: options.scale_y.unwrap_or(1.0),
+        offset_x_mm: options.offset_x_mm.unwrap_or(0.0),
+        offset_y_mm: options.offset_y_mm.unwrap_or(0.0),
+        crop: options.crop.as_ref().map(|crop| BitmapCrop {
+            x_px: crop.x_px,
+            y_px: crop.y_px,
+            width_px: crop.width_px,
+            height_px: crop.height_px,
+        }),
+        debug_grid: options.debug_grid,
+    }
 }

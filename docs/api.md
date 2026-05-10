@@ -378,7 +378,14 @@ Content-Type: application/json
     "department": "IT 部门"
   },
   "options": {
-    "debugGrid": true
+    "debugGrid": true,
+    "rotation": 0,
+    "mirrorX": false,
+    "mirrorY": false,
+    "scaleX": 1,
+    "scaleY": 1,
+    "offsetXmm": 0,
+    "offsetYmm": 0
   }
 }
 ```
@@ -402,6 +409,8 @@ Content-Type: application/json
 | `widthPx` | number | 按模板宽度和 DPI 换算的像素宽度 |
 | `heightPx` | number | 按模板高度和 DPI 换算的像素高度 |
 | `dataUrl` | string | 可直接赋给 `<img src>` 的 PNG dataUrl |
+
+`options` 当前支持调试网格、旋转、镜像、缩放、毫米偏移和像素裁剪。后续打印任务会复用同一套 BitmapOps。
 
 ## 错误码初稿
 

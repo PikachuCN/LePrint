@@ -68,6 +68,16 @@ export interface TemplatePreviewRequest {
     rotation?: 0 | 90 | 180 | 270;
     mirrorX?: boolean;
     mirrorY?: boolean;
+    scaleX?: number;
+    scaleY?: number;
+    offsetXmm?: number;
+    offsetYmm?: number;
+    crop?: {
+      xPx: number;
+      yPx: number;
+      widthPx: number;
+      heightPx: number;
+    };
   };
 }
 

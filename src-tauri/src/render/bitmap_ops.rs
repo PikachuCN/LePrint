@@ -12,8 +12,81 @@ pub struct Bitmap {
     pub rgba_bytes: Vec<u8>,
 }
 
+#[derive(Debug, Clone)]
+pub struct BitmapTransformOptions {
+    pub rotation: u16,
+    pub mirror_x: bool,
+    pub mirror_y: bool,
+    pub scale_x: f64,
+    pub scale_y: f64,
+    pub offset_x_mm: f64,
+    pub offset_y_mm: f64,
+    pub crop: Option<BitmapCrop>,
+    pub debug_grid: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct BitmapCrop {
+    pub x_px: u32,
+    pub y_px: u32,
+    pub width_px: u32,
+    pub height_px: u32,
+}
+
+impl Default for BitmapTransformOptions {
+    fn default() -> Self {
+        Self {
+            rotation: 0,
+            mirror_x: false,
+            mirror_y: false,
+            scale_x: 1.0,
+            scale_y: 1.0,
+            offset_x_mm: 0.0,
+            offset_y_mm: 0.0,
+            crop: None,
+            debug_grid: false,
+        }
+    }
+}
+
 pub fn mm_to_px(mm: f64, dpi: u32) -> u32 {
     (mm / 25.4 * f64::from(dpi)).round().max(1.0) as u32
+}
+
+pub fn transform_bitmap(
+    bitmap: &Bitmap,
+    options: &BitmapTransformOptions,
+) -> Result<Bitmap, String> {
+    validate_bitmap(bitmap)?;
+
+    let mut current = bitmap.clone();
+
+    if let Some(crop) = &options.crop {
+        current = crop_bitmap(&current, crop)?;
+    }
+    if options.mirror_x {
+        current = mirror_x(&current)?;
+    }
+    if options.mirror_y {
+        current = mirror_y(&current)?;
+    }
+    current = rotate(&current, options.rotation)?;
+    if (options.scale_x - 1.0).abs() > f64::EPSILON || (options.scale_y - 1.0).abs() > f64::EPSILON
+    {
+        current = scale(&current, options.scale_x, options.scale_y)?;
+    }
+    if options.offset_x_mm.abs() > f64::EPSILON || options.offset_y_mm.abs() > f64::EPSILON {
+        current = offset(
+            &current,
+            mm_to_signed_px(options.offset_x_mm, current.dpi_x),
+            mm_to_signed_px(options.offset_y_mm, current.dpi_y),
+        )?;
+    }
+    if options.debug_grid {
+        draw_debug_grid(&mut current)?;
+    }
+
+    Ok(current)
 }
 
 pub fn bitmap_to_png_data_url(bitmap: &Bitmap) -> Result<String, String> {
@@ -36,6 +109,257 @@ pub fn bitmap_to_png_data_url(bitmap: &Bitmap) -> Result<String, String> {
     ))
 }
 
+fn validate_bitmap(bitmap: &Bitmap) -> Result<(), String> {
+    let expected = bitmap.width_px as usize * bitmap.height_px as usize * 4;
+    if bitmap.rgba_bytes.len() != expected {
+        return Err("位图尺寸和 RGBA 数据长度不匹配".to_string());
+    }
+    Ok(())
+}
+
+fn rotate(bitmap: &Bitmap, rotation: u16) -> Result<Bitmap, String> {
+    match rotation {
+        0 => Ok(bitmap.clone()),
+        90 => rotate_90(bitmap),
+        180 => rotate_180(bitmap),
+        270 => rotate_270(bitmap),
+        _ => Err("位图旋转角度仅支持 0、90、180、270".to_string()),
+    }
+}
+
+fn rotate_90(bitmap: &Bitmap) -> Result<Bitmap, String> {
+    let mut output = blank_bitmap(
+        bitmap.height_px,
+        bitmap.width_px,
+        bitmap.dpi_x,
+        bitmap.dpi_y,
+    );
+    for y in 0..bitmap.height_px {
+        for x in 0..bitmap.width_px {
+            copy_pixel(bitmap, &mut output, x, y, bitmap.height_px - 1 - y, x);
+        }
+    }
+    Ok(output)
+}
+
+fn rotate_180(bitmap: &Bitmap) -> Result<Bitmap, String> {
+    let mut output = blank_bitmap(
+        bitmap.width_px,
+        bitmap.height_px,
+        bitmap.dpi_x,
+        bitmap.dpi_y,
+    );
+    for y in 0..bitmap.height_px {
+        for x in 0..bitmap.width_px {
+            copy_pixel(
+                bitmap,
+                &mut output,
+                x,
+                y,
+                bitmap.width_px - 1 - x,
+                bitmap.height_px - 1 - y,
+            );
+        }
+    }
+    Ok(output)
+}
+
+fn rotate_270(bitmap: &Bitmap) -> Result<Bitmap, String> {
+    let mut output = blank_bitmap(
+        bitmap.height_px,
+        bitmap.width_px,
+        bitmap.dpi_x,
+        bitmap.dpi_y,
+    );
+    for y in 0..bitmap.height_px {
+        for x in 0..bitmap.width_px {
+            copy_pixel(bitmap, &mut output, x, y, y, bitmap.width_px - 1 - x);
+        }
+    }
+    Ok(output)
+}
+
+fn mirror_x(bitmap: &Bitmap) -> Result<Bitmap, String> {
+    let mut output = blank_bitmap(
+        bitmap.width_px,
+        bitmap.height_px,
+        bitmap.dpi_x,
+        bitmap.dpi_y,
+    );
+    for y in 0..bitmap.height_px {
+        for x in 0..bitmap.width_px {
+            copy_pixel(bitmap, &mut output, x, y, bitmap.width_px - 1 - x, y);
+        }
+    }
+    Ok(output)
+}
+
+fn mirror_y(bitmap: &Bitmap) -> Result<Bitmap, String> {
+    let mut output = blank_bitmap(
+        bitmap.width_px,
+        bitmap.height_px,
+        bitmap.dpi_x,
+        bitmap.dpi_y,
+    );
+    for y in 0..bitmap.height_px {
+        for x in 0..bitmap.width_px {
+            copy_pixel(bitmap, &mut output, x, y, x, bitmap.height_px - 1 - y);
+        }
+    }
+    Ok(output)
+}
+
+fn scale(bitmap: &Bitmap, scale_x: f64, scale_y: f64) -> Result<Bitmap, String> {
+    if scale_x <= 0.0 || scale_y <= 0.0 {
+        return Err("位图缩放比例必须大于 0".to_string());
+    }
+
+    let width_px = (f64::from(bitmap.width_px) * scale_x).round().max(1.0) as u32;
+    let height_px = (f64::from(bitmap.height_px) * scale_y).round().max(1.0) as u32;
+    let mut output = blank_bitmap(width_px, height_px, bitmap.dpi_x, bitmap.dpi_y);
+
+    for y in 0..height_px {
+        for x in 0..width_px {
+            let source_x = ((f64::from(x) / scale_x).floor() as u32).min(bitmap.width_px - 1);
+            let source_y = ((f64::from(y) / scale_y).floor() as u32).min(bitmap.height_px - 1);
+            copy_pixel(bitmap, &mut output, source_x, source_y, x, y);
+        }
+    }
+
+    Ok(output)
+}
+
+fn offset(bitmap: &Bitmap, offset_x_px: i32, offset_y_px: i32) -> Result<Bitmap, String> {
+    let mut output = blank_bitmap(
+        bitmap.width_px,
+        bitmap.height_px,
+        bitmap.dpi_x,
+        bitmap.dpi_y,
+    );
+
+    for y in 0..bitmap.height_px {
+        for x in 0..bitmap.width_px {
+            let target_x = x as i32 + offset_x_px;
+            let target_y = y as i32 + offset_y_px;
+            if target_x >= 0
+                && target_y >= 0
+                && target_x < bitmap.width_px as i32
+                && target_y < bitmap.height_px as i32
+            {
+                copy_pixel(bitmap, &mut output, x, y, target_x as u32, target_y as u32);
+            }
+        }
+    }
+
+    Ok(output)
+}
+
+fn crop_bitmap(bitmap: &Bitmap, crop: &BitmapCrop) -> Result<Bitmap, String> {
+    if crop.width_px == 0 || crop.height_px == 0 {
+        return Err("裁剪区域宽高必须大于 0".to_string());
+    }
+    if crop.x_px >= bitmap.width_px || crop.y_px >= bitmap.height_px {
+        return Err("裁剪区域起点超出位图范围".to_string());
+    }
+
+    let width_px = crop.width_px.min(bitmap.width_px - crop.x_px);
+    let height_px = crop.height_px.min(bitmap.height_px - crop.y_px);
+    let mut output = blank_bitmap(width_px, height_px, bitmap.dpi_x, bitmap.dpi_y);
+
+    for y in 0..height_px {
+        for x in 0..width_px {
+            copy_pixel(bitmap, &mut output, crop.x_px + x, crop.y_px + y, x, y);
+        }
+    }
+
+    Ok(output)
+}
+
+fn draw_debug_grid(bitmap: &mut Bitmap) -> Result<(), String> {
+    validate_bitmap(bitmap)?;
+    let one_mm_x = mm_to_px(1.0, bitmap.dpi_x).max(1);
+    let one_mm_y = mm_to_px(1.0, bitmap.dpi_y).max(1);
+    let five_mm_x = mm_to_px(5.0, bitmap.dpi_x).max(1);
+    let five_mm_y = mm_to_px(5.0, bitmap.dpi_y).max(1);
+
+    for x in (0..bitmap.width_px).step_by(one_mm_x as usize) {
+        draw_vertical_line(bitmap, x, [220, 229, 255, 255]);
+    }
+    for y in (0..bitmap.height_px).step_by(one_mm_y as usize) {
+        draw_horizontal_line(bitmap, y, [220, 229, 255, 255]);
+    }
+    for x in (0..bitmap.width_px).step_by(five_mm_x as usize) {
+        draw_vertical_line(bitmap, x, [178, 191, 230, 255]);
+    }
+    for y in (0..bitmap.height_px).step_by(five_mm_y as usize) {
+        draw_horizontal_line(bitmap, y, [178, 191, 230, 255]);
+    }
+
+    Ok(())
+}
+
+fn draw_vertical_line(bitmap: &mut Bitmap, x: u32, color: [u8; 4]) {
+    for y in 0..bitmap.height_px {
+        set_pixel(bitmap, x, y, color);
+    }
+}
+
+fn draw_horizontal_line(bitmap: &mut Bitmap, y: u32, color: [u8; 4]) {
+    for x in 0..bitmap.width_px {
+        set_pixel(bitmap, x, y, color);
+    }
+}
+
+fn blank_bitmap(width_px: u32, height_px: u32, dpi_x: u32, dpi_y: u32) -> Bitmap {
+    let mut rgba_bytes = vec![255; width_px as usize * height_px as usize * 4];
+    for alpha in rgba_bytes.iter_mut().skip(3).step_by(4) {
+        *alpha = 255;
+    }
+
+    Bitmap {
+        width_px,
+        height_px,
+        dpi_x,
+        dpi_y,
+        rgba_bytes,
+    }
+}
+
+fn copy_pixel(
+    source: &Bitmap,
+    target: &mut Bitmap,
+    source_x: u32,
+    source_y: u32,
+    target_x: u32,
+    target_y: u32,
+) {
+    let color = get_pixel(source, source_x, source_y);
+    set_pixel(target, target_x, target_y, color);
+}
+
+fn get_pixel(bitmap: &Bitmap, x: u32, y: u32) -> [u8; 4] {
+    let index = pixel_index(bitmap.width_px, x, y);
+    [
+        bitmap.rgba_bytes[index],
+        bitmap.rgba_bytes[index + 1],
+        bitmap.rgba_bytes[index + 2],
+        bitmap.rgba_bytes[index + 3],
+    ]
+}
+
+fn set_pixel(bitmap: &mut Bitmap, x: u32, y: u32, color: [u8; 4]) {
+    let index = pixel_index(bitmap.width_px, x, y);
+    bitmap.rgba_bytes[index..index + 4].copy_from_slice(&color);
+}
+
+fn pixel_index(width_px: u32, x: u32, y: u32) -> usize {
+    ((y * width_px + x) * 4) as usize
+}
+
+fn mm_to_signed_px(mm: f64, dpi: u32) -> i32 {
+    (mm / 25.4 * f64::from(dpi)).round() as i32
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -44,5 +368,75 @@ mod tests {
     fn converts_mm_to_px() {
         assert_eq!(mm_to_px(50.0, 203), 400);
         assert_eq!(mm_to_px(30.0, 203), 240);
+    }
+
+    #[test]
+    fn rotates_bitmap_90_degrees() {
+        let bitmap = sample_bitmap_2x3();
+        let rotated = transform_bitmap(
+            &bitmap,
+            &BitmapTransformOptions {
+                rotation: 90,
+                ..BitmapTransformOptions::default()
+            },
+        )
+        .expect("旋转位图失败");
+
+        assert_eq!(rotated.width_px, 3);
+        assert_eq!(rotated.height_px, 2);
+        assert_eq!(red_values(&rotated), vec![5, 3, 1, 6, 4, 2]);
+    }
+
+    #[test]
+    fn mirrors_bitmap_x_axis() {
+        let bitmap = sample_bitmap_2x3();
+        let mirrored = transform_bitmap(
+            &bitmap,
+            &BitmapTransformOptions {
+                mirror_x: true,
+                ..BitmapTransformOptions::default()
+            },
+        )
+        .expect("镜像位图失败");
+
+        assert_eq!(red_values(&mirrored), vec![2, 1, 4, 3, 6, 5]);
+    }
+
+    #[test]
+    fn offsets_bitmap_with_white_background() {
+        let bitmap = sample_bitmap_2x3();
+        let shifted = transform_bitmap(
+            &bitmap,
+            &BitmapTransformOptions {
+                offset_x_mm: 25.4,
+                ..BitmapTransformOptions::default()
+            },
+        )
+        .expect("偏移位图失败");
+
+        assert_eq!(red_values(&shifted), vec![255, 1, 255, 3, 255, 5]);
+    }
+
+    fn sample_bitmap_2x3() -> Bitmap {
+        let mut rgba_bytes = Vec::new();
+        for value in 1..=6 {
+            rgba_bytes.extend_from_slice(&[value, 0, 0, 255]);
+        }
+
+        Bitmap {
+            width_px: 2,
+            height_px: 3,
+            dpi_x: 1,
+            dpi_y: 1,
+            rgba_bytes,
+        }
+    }
+
+    fn red_values(bitmap: &Bitmap) -> Vec<u8> {
+        bitmap
+            .rgba_bytes
+            .chunks_exact(4)
+            .map(|pixel| pixel[0])
+            .collect()
     }
 }
