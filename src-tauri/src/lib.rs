@@ -21,6 +21,7 @@ pub fn run() {
     let app_config = config::load_or_create(&paths.config_path).expect("读取或创建配置文件失败");
     let database = storage::db::Database::new(paths.database_path.clone());
     database.initialize().expect("初始化 SQLite 数据库失败");
+    let events = api::websocket::channel();
     if let Err(error) = webview2_runtime::ensure_webview2_runtime() {
         tracing::error!(%error, "WebView2 Runtime 检测失败。");
         panic!("{error}");
@@ -36,6 +37,7 @@ pub fn run() {
             api::service::spawn_local_api(api::routes::ApiState {
                 security: app_config.security.clone(),
                 database: database.clone(),
+                events: events.clone(),
             });
             tray::create_tray(app.handle())?;
             Ok(())

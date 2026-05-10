@@ -140,6 +140,8 @@ ws://127.0.0.1:17888/api/v1/events
 }
 ```
 
+当前打印任务会推送 `print.job.updated` 和 `print.job.failed`，事件包含 `jobId`、`status`、`progress.rendered`、`progress.printed` 和 `progress.total`。
+
 ## GET /printers
 
 读取 Windows 打印机列表。

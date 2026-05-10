@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::{
-    api::{routes::ApiState, templates},
+    api::{routes::ApiState, templates, websocket},
     print::{
         backend::{PrintBitmapJob, PrintJobStatus, PrinterBackend},
         winspool::WindowsPrinterBackend,
@@ -99,6 +99,16 @@ pub async fn create(
     let mut status = PrintJobStatus::Completed;
     let mut error_json = None;
 
+    publish_event(
+        &state,
+        &job_id,
+        PrintJobStatus::Rendering,
+        0,
+        0,
+        items.len(),
+        None,
+    );
+
     for (index, data) in items.iter().enumerate() {
         let print_result = (|| {
             let _html =
@@ -114,12 +124,30 @@ pub async fn create(
                 copies: request.copies.max(1),
             })?;
             printed_items += 1;
+            publish_event(
+                &state,
+                &job_id,
+                PrintJobStatus::Printing,
+                rendered_items,
+                printed_items,
+                items.len(),
+                None,
+            );
             Ok::<(), String>(())
         })();
 
         if let Err(error) = print_result {
             status = PrintJobStatus::Failed;
             error_json = Some(json!({ "message": error }).to_string());
+            publish_event(
+                &state,
+                &job_id,
+                PrintJobStatus::Failed,
+                rendered_items,
+                printed_items,
+                items.len(),
+                error_json.clone(),
+            );
             break;
         }
     }
@@ -147,6 +175,16 @@ pub async fn create(
             error_json,
         ));
     }
+
+    publish_event(
+        &state,
+        &job_id,
+        PrintJobStatus::Completed,
+        rendered_items,
+        printed_items,
+        items.len(),
+        None,
+    );
 
     Ok(Json(CreatePrintJobResponse {
         job_id,
@@ -251,4 +289,33 @@ fn error_response(status: StatusCode, message: String) -> Response {
 
 fn default_copies() -> u32 {
     1
+}
+
+fn publish_event(
+    state: &ApiState,
+    job_id: &str,
+    status: PrintJobStatus,
+    rendered: usize,
+    printed: usize,
+    total: usize,
+    message: Option<String>,
+) {
+    websocket::publish(
+        &state.events,
+        websocket::PrintEvent {
+            event_type: if status == PrintJobStatus::Failed {
+                "print.job.failed".to_string()
+            } else {
+                "print.job.updated".to_string()
+            },
+            job_id: job_id.to_string(),
+            status,
+            progress: websocket::PrintProgress {
+                rendered,
+                printed,
+                total,
+            },
+            message,
+        },
+    );
 }

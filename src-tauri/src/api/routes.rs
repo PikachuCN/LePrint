@@ -9,6 +9,7 @@ use super::{embedded_demo, health, history, print_jobs, printers, service, templ
 pub struct ApiState {
     pub security: SecurityConfig,
     pub database: Database,
+    pub events: super::websocket::EventSender,
 }
 
 pub fn router(state: ApiState) -> Router {
