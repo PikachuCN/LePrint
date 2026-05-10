@@ -113,7 +113,6 @@ Host: 127.0.0.1:17888
 - `POST /print/jobs`
 - `GET /print/jobs/{jobId}`
 - `DELETE /print/jobs/{jobId}`
-- `POST /ai/templates/generate`
 
 ## WS /events
 
@@ -509,6 +508,68 @@ Host: 127.0.0.1:17888
   ],
   "page": 1,
   "pageSize": 20
+}
+```
+
+## POST /ai/templates/generate
+
+根据场景和字段生成模板。当前版本为本地 mock 生成器，不调用外部 AI，不读取或保存 API Key；生成结果会通过后端模板校验。
+
+请求示例：
+
+```http
+POST /api/v1/ai/templates/generate HTTP/1.1
+Host: 127.0.0.1:17888
+Content-Type: application/json
+```
+
+```json
+{
+  "scenario": "固定资产标签",
+  "labelSize": {
+    "widthMm": 50,
+    "heightMm": 30
+  },
+  "fields": [
+    {
+      "name": "assetCode",
+      "label": "资产编号",
+      "type": "string"
+    },
+    {
+      "name": "assetName",
+      "label": "资产名称",
+      "type": "string"
+    }
+  ],
+  "requirements": "包含二维码，资产编号加粗，整体简洁"
+}
+```
+
+响应示例：
+
+```json
+{
+  "template": {
+    "id": "ai-1788888888888",
+    "name": "固定资产标签 50x30",
+    "mode": "structured",
+    "version": 1,
+    "size": {
+      "widthMm": 50,
+      "heightMm": 30,
+      "dpi": 203
+    },
+    "layout": {
+      "rotation": 0,
+      "mirrorX": false,
+      "mirrorY": false
+    },
+    "params": [],
+    "components": [],
+    "createdAt": "2026-05-10T15:00:00+08:00",
+    "updatedAt": "2026-05-10T15:00:00+08:00"
+  }
 }
 ```
 

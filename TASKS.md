@@ -195,12 +195,12 @@
 
 ## Milestone 17：AI 模板生成
 
-- [ ] AI 生成模板 API。
-- [ ] mock 生成器。
+- [x] AI 生成模板 API。
+- [x] mock 生成器。
 - [ ] 可配置 OpenAI-compatible provider。
-- [ ] UI 生成入口。
-- [ ] schema 校验。
-- [ ] 生成后进入模板编辑器。
+- [x] UI 生成入口。
+- [x] schema 校验。
+- [x] 生成后进入模板编辑器。
 
 提交：`feat(ai): generate label templates from requirements`
 

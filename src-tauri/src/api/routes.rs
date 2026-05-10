@@ -45,6 +45,10 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/api/v1/print/history", get(history::list))
         .route(
+            "/api/v1/ai/templates/generate",
+            get(health::health).post(super::ai::generate),
+        )
+        .route(
             "/api/v1/events",
             get(super::websocket::events).route_layer(middleware::from_fn_with_state(
                 state.clone(),

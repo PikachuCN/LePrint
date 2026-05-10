@@ -112,3 +112,21 @@ export interface PrintHistoryResponse {
   page: number;
   pageSize: number;
 }
+
+export interface GenerateTemplateRequest {
+  scenario: string;
+  labelSize: {
+    widthMm: number;
+    heightMm: number;
+  };
+  fields: Array<{
+    name: string;
+    label: string;
+    type: TemplateParamType;
+  }>;
+  requirements?: string;
+}
+
+export interface GenerateTemplateResponse {
+  template: LabelTemplate;
+}

@@ -1,5 +1,7 @@
 import type {
   HealthResponse,
+  GenerateTemplateRequest,
+  GenerateTemplateResponse,
   LabelTemplate,
   PrintHistoryResponse,
   PrinterListResponse,
@@ -70,4 +72,18 @@ export async function getPrintHistory(page = 1, pageSize = 20): Promise<PrintHis
     throw new Error(`读取打印历史失败：${response.status}`);
   }
   return response.json() as Promise<PrintHistoryResponse>;
+}
+
+export async function generateTemplate(
+  request: GenerateTemplateRequest,
+): Promise<GenerateTemplateResponse> {
+  const response = await fetch(`${baseUrl}/ai/templates/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+  if (!response.ok) {
+    throw new Error(`生成模板失败：${response.status}`);
+  }
+  return response.json() as Promise<GenerateTemplateResponse>;
 }
