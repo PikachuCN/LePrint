@@ -41,9 +41,18 @@ pub fn router(state: ApiState) -> Router {
             "/api/v1/templates",
             get(templates::list).post(templates::create),
         )
+        .route("/api/v1/templates/export", get(templates::export_all))
+        .route(
+            "/api/v1/templates/import",
+            post(templates::import_templates),
+        )
         .route(
             "/api/v1/templates/preview",
             get(health::health).post(templates::preview),
+        )
+        .route(
+            "/api/v1/templates/{templateId}/export",
+            get(templates::export_one),
         )
         .route(
             "/api/v1/templates/{templateId}",

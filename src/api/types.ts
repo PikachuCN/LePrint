@@ -71,6 +71,25 @@ export interface TemplateListResponse {
   items: LabelTemplate[];
 }
 
+export interface TemplateExportResponse {
+  app: 'label-print-server';
+  schemaVersion: number;
+  exportedAt: string;
+  templates: LabelTemplate[];
+}
+
+export interface TemplateImportResponse {
+  imported: number;
+  skipped: number;
+  failed: number;
+  items: Array<{
+    id: string;
+    name: string;
+    status: 'imported' | 'skipped' | 'failed';
+    message?: string;
+  }>;
+}
+
 export interface TemplatePreviewRequest {
   templateId: string;
   data: Record<string, unknown>;

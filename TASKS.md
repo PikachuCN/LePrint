@@ -7,6 +7,7 @@
 - 2026-05-10：`cargo test --manifest-path src-tauri/Cargo.toml` 在当前 Windows 环境被系统策略阻止运行新编译的未签名 exe，第三方 `webview2-com-sys` / `tauri-runtime` build script 启动时报“拒绝访问”。使用临时 `rustc` 探针也复现相同拒绝访问，因此记录为本机执行策略问题，非项目源码错误。
 - 2026-05-10：修正本机 Cargo 目标目录执行权限后，`cargo test --manifest-path src-tauri/Cargo.toml` 已执行通过。当前仍保留上一条记录作为环境排查背景。
 - 2026-05-10：新增 URL Scheme 状态查询、注册和注销能力；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
+- 2026-05-10：新增模板导入导出 API 和模板列表页操作；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
 
 ## Milestone 1：仓库与规范
 
@@ -92,7 +93,7 @@
 - [x] 实现 schema 校验。
 - [x] 实现模板 CRUD API。
 - [x] SQLite 存储模板。
-- [ ] 导入导出模板。
+- [x] 导入导出模板。
 - [x] 内置固定资产模板。
 
 提交：`feat(template): add template schema and crud api`

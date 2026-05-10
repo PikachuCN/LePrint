@@ -319,6 +319,120 @@ Host: 127.0.0.1:17888
 }
 ```
 
+## GET /templates/export
+
+导出全部模板，响应为可再次导入的模板包。
+
+请求示例：
+
+```http
+GET /api/v1/templates/export HTTP/1.1
+Host: 127.0.0.1:17888
+```
+
+响应示例：
+
+```json
+{
+  "app": "label-print-server",
+  "schemaVersion": 1,
+  "exportedAt": "2026-05-10T16:00:00+08:00",
+  "templates": [
+    {
+      "id": "asset-50x30",
+      "name": "固定资产标签 50x30",
+      "mode": "structured",
+      "version": 1,
+      "size": {
+        "widthMm": 50,
+        "heightMm": 30,
+        "dpi": 203
+      },
+      "layout": {
+        "rotation": 0,
+        "mirrorX": false,
+        "mirrorY": false
+      },
+      "params": [],
+      "components": [],
+      "createdAt": "2026-05-10T12:00:00+08:00",
+      "updatedAt": "2026-05-10T12:00:00+08:00"
+    }
+  ]
+}
+```
+
+## GET /templates/{templateId}/export
+
+导出单个模板，响应结构同 `GET /templates/export`，但 `templates` 数组只包含目标模板。
+
+请求示例：
+
+```http
+GET /api/v1/templates/asset-50x30/export HTTP/1.1
+Host: 127.0.0.1:17888
+```
+
+## POST /templates/import
+
+导入模板。支持三种请求体：模板包、模板数组、单个模板对象。服务端会逐个校验模板 Schema，默认覆盖同 ID 模板。
+
+请求示例：
+
+```http
+POST /api/v1/templates/import HTTP/1.1
+Host: 127.0.0.1:17888
+Content-Type: application/json
+```
+
+```json
+{
+  "overwrite": true,
+  "templates": [
+    {
+      "id": "asset-50x30-copy",
+      "name": "固定资产标签副本",
+      "mode": "structured",
+      "version": 1,
+      "size": {
+        "widthMm": 50,
+        "heightMm": 30,
+        "dpi": 203
+      },
+      "layout": {
+        "rotation": 0,
+        "mirrorX": false,
+        "mirrorY": false
+      },
+      "params": [],
+      "components": [],
+      "createdAt": "2026-05-10T16:00:00+08:00",
+      "updatedAt": "2026-05-10T16:00:00+08:00"
+    }
+  ]
+}
+```
+
+响应示例：
+
+```json
+{
+  "imported": 1,
+  "skipped": 0,
+  "failed": 0,
+  "items": [
+    {
+      "id": "asset-50x30-copy",
+      "name": "固定资产标签副本",
+      "status": "imported",
+      "message": null
+    }
+  ]
+}
+```
+
+当 `overwrite` 为 `false` 且模板 ID 已存在时，该模板会被跳过，`status` 为 `skipped`。
+
 ## POST /templates
 
 创建或覆盖模板。当前版本会校验模板基础字段、尺寸、DPI、组件坐标和 HTML 模板内容。

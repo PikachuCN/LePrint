@@ -5,6 +5,8 @@ import type {
   LabelTemplate,
   PrintHistoryResponse,
   PrinterListResponse,
+  TemplateExportResponse,
+  TemplateImportResponse,
   TemplateListResponse,
   TemplatePreviewRequest,
   TemplatePreviewResponse,
@@ -35,6 +37,37 @@ export async function getTemplates(): Promise<TemplateListResponse> {
     throw new Error(`读取模板失败：${response.status}`);
   }
   return response.json() as Promise<TemplateListResponse>;
+}
+
+export async function exportTemplates(): Promise<TemplateExportResponse> {
+  const response = await fetch(`${baseUrl}/templates/export`);
+  if (!response.ok) {
+    throw new Error(`导出模板失败：${response.status}`);
+  }
+  return response.json() as Promise<TemplateExportResponse>;
+}
+
+export async function exportTemplate(templateId: string): Promise<TemplateExportResponse> {
+  const response = await fetch(`${baseUrl}/templates/${encodeURIComponent(templateId)}/export`);
+  if (!response.ok) {
+    throw new Error(`导出模板失败：${response.status}`);
+  }
+  return response.json() as Promise<TemplateExportResponse>;
+}
+
+export async function importTemplates(
+  templates: LabelTemplate[],
+  overwrite = true,
+): Promise<TemplateImportResponse> {
+  const response = await fetch(`${baseUrl}/templates/import`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ templates, overwrite }),
+  });
+  if (!response.ok) {
+    throw new Error(`导入模板失败：${response.status}`);
+  }
+  return response.json() as Promise<TemplateImportResponse>;
 }
 
 export async function getUrlSchemeStatus(): Promise<UrlSchemeStatus> {

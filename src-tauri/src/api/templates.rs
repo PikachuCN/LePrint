@@ -4,6 +4,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -23,6 +24,48 @@ use crate::{
 #[serde(rename_all = "camelCase")]
 pub struct TemplateListResponse {
     pub items: Vec<LabelTemplate>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateExportResponse {
+    pub app: &'static str,
+    pub schema_version: u32,
+    pub exported_at: String,
+    pub templates: Vec<LabelTemplate>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum TemplateImportRequest {
+    Package(TemplateImportPackage),
+    Multiple(Vec<LabelTemplate>),
+    Single(Box<LabelTemplate>),
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateImportPackage {
+    pub templates: Vec<LabelTemplate>,
+    pub overwrite: Option<bool>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateImportResponse {
+    pub imported: usize,
+    pub skipped: usize,
+    pub failed: usize,
+    pub items: Vec<TemplateImportItem>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateImportItem {
+    pub id: String,
+    pub name: String,
+    pub status: &'static str,
+    pub message: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -75,6 +118,91 @@ pub async fn list(State(state): State<ApiState>) -> Result<Json<TemplateListResp
         .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
 
     Ok(Json(TemplateListResponse { items }))
+}
+
+pub async fn export_all(
+    State(state): State<ApiState>,
+) -> Result<Json<TemplateExportResponse>, Response> {
+    let templates = state
+        .database
+        .list_templates()
+        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+
+    Ok(Json(export_response(templates)))
+}
+
+pub async fn export_one(
+    State(state): State<ApiState>,
+    Path(template_id): Path<String>,
+) -> Result<Json<TemplateExportResponse>, Response> {
+    let template = state
+        .database
+        .get_template(&template_id)
+        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+        .ok_or_else(|| error_response(StatusCode::NOT_FOUND, "未找到模板".to_string()))?;
+
+    Ok(Json(export_response(vec![template])))
+}
+
+pub async fn import_templates(
+    State(state): State<ApiState>,
+    Json(request): Json<TemplateImportRequest>,
+) -> Result<Json<TemplateImportResponse>, Response> {
+    let (templates, overwrite) = import_payload(request);
+    if templates.is_empty() {
+        return Err(error_response(
+            StatusCode::BAD_REQUEST,
+            "导入文件中没有模板".to_string(),
+        ));
+    }
+
+    let mut response = TemplateImportResponse {
+        imported: 0,
+        skipped: 0,
+        failed: 0,
+        items: Vec::new(),
+    };
+
+    for template in templates {
+        let exists = state
+            .database
+            .get_template(&template.id)
+            .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+            .is_some();
+        if exists && !overwrite {
+            response.skipped += 1;
+            response.items.push(TemplateImportItem {
+                id: template.id,
+                name: template.name,
+                status: "skipped",
+                message: Some("模板已存在，已按 overwrite=false 跳过".to_string()),
+            });
+            continue;
+        }
+
+        match state.database.upsert_template(&template) {
+            Ok(()) => {
+                response.imported += 1;
+                response.items.push(TemplateImportItem {
+                    id: template.id,
+                    name: template.name,
+                    status: "imported",
+                    message: None,
+                });
+            }
+            Err(error) => {
+                response.failed += 1;
+                response.items.push(TemplateImportItem {
+                    id: template.id,
+                    name: template.name,
+                    status: "failed",
+                    message: Some(error.to_string()),
+                });
+            }
+        }
+    }
+
+    Ok(Json(response))
 }
 
 pub async fn create(
@@ -169,6 +297,25 @@ pub async fn delete(
 
 fn error_response(status: StatusCode, message: String) -> Response {
     (status, message).into_response()
+}
+
+fn export_response(templates: Vec<LabelTemplate>) -> TemplateExportResponse {
+    TemplateExportResponse {
+        app: "label-print-server",
+        schema_version: 1,
+        exported_at: Utc::now().to_rfc3339(),
+        templates,
+    }
+}
+
+fn import_payload(request: TemplateImportRequest) -> (Vec<LabelTemplate>, bool) {
+    match request {
+        TemplateImportRequest::Package(package) => {
+            (package.templates, package.overwrite.unwrap_or(true))
+        }
+        TemplateImportRequest::Multiple(templates) => (templates, true),
+        TemplateImportRequest::Single(template) => (vec![*template], true),
+    }
 }
 
 fn bitmap_options(options: &PreviewOptions) -> BitmapTransformOptions {

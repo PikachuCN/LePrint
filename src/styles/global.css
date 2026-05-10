@@ -113,3 +113,7 @@ body {
 .settings-section {
   max-width: 900px;
 }
+
+.hidden-file-input {
+  display: none;
+}
