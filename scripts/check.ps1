@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Continue"
+﻿$ErrorActionPreference = "Continue"
 
 Write-Host "运行前端和后端基础检查..." -ForegroundColor Cyan
 

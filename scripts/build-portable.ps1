@@ -1,4 +1,4 @@
-$ErrorActionPreference = "Stop"
+﻿$ErrorActionPreference = "Stop"
 
 $Root = Resolve-Path (Join-Path $PSScriptRoot "..")
 $Dist = Join-Path $Root "dist"
@@ -28,6 +28,8 @@ if (-not (Test-Path $ReleaseExe)) {
   throw "未找到 release exe：$ReleaseExe"
 }
 
+# Vite 构建也使用根目录 dist；最终发布目录必须只保留便携 exe 和校验文件。
+Get-ChildItem -LiteralPath $Dist -Force | Remove-Item -Recurse -Force
 Copy-Item -LiteralPath $ReleaseExe -Destination $PortableExe -Force
 
 $hash = Get-FileHash -Path $PortableExe -Algorithm SHA256
