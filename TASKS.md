@@ -65,8 +65,8 @@
 
 - [x] 便携模式路径管理。
 - [x] 配置文件读写。
-- [ ] SQLite 初始化。
-- [ ] migrations。
+- [x] SQLite 初始化。
+- [x] migrations。
 - [x] tracing 日志。
 - [x] 日志路径写入用户数据目录。
 
