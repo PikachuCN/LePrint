@@ -6,7 +6,10 @@ use std::{
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
 
-use crate::template::{defaults, schema::LabelTemplate, validator};
+use crate::{
+    print::backend::PrintJobStatus,
+    template::{defaults, schema::LabelTemplate, validator},
+};
 
 const MIGRATIONS: &[Migration] = &[Migration {
     version: 1,
@@ -85,6 +88,52 @@ impl Database {
         let connection = open_configured(&self.path)?;
         delete_template(&connection, template_id)
     }
+
+    pub fn insert_print_job(&self, job: &StoredPrintJob) -> Result<(), DbError> {
+        let connection = open_configured(&self.path)?;
+        insert_print_job(&connection, job)
+    }
+
+    pub fn get_print_job(&self, job_id: &str) -> Result<Option<StoredPrintJob>, DbError> {
+        let connection = open_configured(&self.path)?;
+        get_print_job(&connection, job_id)
+    }
+
+    pub fn list_print_history(
+        &self,
+        page: u32,
+        page_size: u32,
+    ) -> Result<Vec<PrintHistoryItem>, DbError> {
+        let connection = open_configured(&self.path)?;
+        list_print_history(&connection, page, page_size)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct StoredPrintJob {
+    pub id: String,
+    pub printer_name: String,
+    pub status: PrintJobStatus,
+    pub total_items: usize,
+    pub rendered_items: usize,
+    pub printed_items: usize,
+    pub copies: u32,
+    pub request_json: String,
+    pub error_json: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrintHistoryItem {
+    pub id: i64,
+    pub job_id: String,
+    pub printer_name: String,
+    pub template_id: Option<String>,
+    pub status: PrintJobStatus,
+    pub summary_json: String,
+    pub created_at: String,
 }
 
 pub fn initialize(database_path: &Path) -> Result<(), DbError> {
@@ -181,6 +230,144 @@ fn delete_template(connection: &Connection, template_id: &str) -> Result<bool, D
     let affected =
         connection.execute("DELETE FROM templates WHERE id = ?1", params![template_id])?;
     Ok(affected > 0)
+}
+
+fn insert_print_job(connection: &Connection, job: &StoredPrintJob) -> Result<(), DbError> {
+    let status = serde_json::to_value(&job.status)?
+        .as_str()
+        .unwrap_or("failed")
+        .to_string();
+    connection.execute(
+        "INSERT INTO print_jobs (
+            id, printer_name, status, total_items, rendered_items, printed_items, copies,
+            request_json, error_json, created_at, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+         ON CONFLICT(id) DO UPDATE SET
+            status = excluded.status,
+            rendered_items = excluded.rendered_items,
+            printed_items = excluded.printed_items,
+            error_json = excluded.error_json,
+            updated_at = excluded.updated_at",
+        params![
+            job.id,
+            job.printer_name,
+            status,
+            job.total_items as i64,
+            job.rendered_items as i64,
+            job.printed_items as i64,
+            job.copies as i64,
+            job.request_json,
+            job.error_json,
+            job.created_at,
+            job.updated_at,
+        ],
+    )?;
+
+    let summary = serde_json::json!({
+        "totalItems": job.total_items,
+        "renderedItems": job.rendered_items,
+        "printedItems": job.printed_items,
+        "copies": job.copies
+    })
+    .to_string();
+
+    connection.execute(
+        "INSERT INTO print_history (job_id, printer_name, template_id, status, summary_json, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            job.id,
+            job.printer_name,
+            extract_template_id(&job.request_json),
+            status,
+            summary,
+            job.created_at,
+        ],
+    )?;
+
+    Ok(())
+}
+
+fn get_print_job(connection: &Connection, job_id: &str) -> Result<Option<StoredPrintJob>, DbError> {
+    connection
+        .query_row(
+            "SELECT id, printer_name, status, total_items, rendered_items, printed_items, copies,
+                    request_json, error_json, created_at, updated_at
+             FROM print_jobs WHERE id = ?1",
+            params![job_id],
+            |row| {
+                let status: String = row.get(2)?;
+                Ok(StoredPrintJob {
+                    id: row.get(0)?,
+                    printer_name: row.get(1)?,
+                    status: parse_job_status(&status),
+                    total_items: row.get::<_, i64>(3)? as usize,
+                    rendered_items: row.get::<_, i64>(4)? as usize,
+                    printed_items: row.get::<_, i64>(5)? as usize,
+                    copies: row.get::<_, i64>(6)? as u32,
+                    request_json: row.get(7)?,
+                    error_json: row.get(8)?,
+                    created_at: row.get(9)?,
+                    updated_at: row.get(10)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(DbError::from)
+}
+
+fn list_print_history(
+    connection: &Connection,
+    page: u32,
+    page_size: u32,
+) -> Result<Vec<PrintHistoryItem>, DbError> {
+    let page = page.max(1);
+    let page_size = page_size.clamp(1, 100);
+    let offset = (page - 1) * page_size;
+    let mut statement = connection.prepare(
+        "SELECT id, job_id, printer_name, template_id, status, summary_json, created_at
+         FROM print_history ORDER BY id DESC LIMIT ?1 OFFSET ?2",
+    )?;
+    let rows = statement.query_map(params![page_size as i64, offset as i64], |row| {
+        let status: String = row.get(4)?;
+        Ok(PrintHistoryItem {
+            id: row.get(0)?,
+            job_id: row.get(1)?,
+            printer_name: row.get(2)?,
+            template_id: row.get(3)?,
+            status: parse_job_status(&status),
+            summary_json: row.get(5)?,
+            created_at: row.get(6)?,
+        })
+    })?;
+
+    let mut items = Vec::new();
+    for row in rows {
+        items.push(row?);
+    }
+    Ok(items)
+}
+
+fn parse_job_status(status: &str) -> PrintJobStatus {
+    match status {
+        "queued" => PrintJobStatus::Queued,
+        "rendering" => PrintJobStatus::Rendering,
+        "spooling" => PrintJobStatus::Spooling,
+        "printing" => PrintJobStatus::Printing,
+        "completed" => PrintJobStatus::Completed,
+        "cancelled" => PrintJobStatus::Cancelled,
+        _ => PrintJobStatus::Failed,
+    }
+}
+
+fn extract_template_id(request_json: &str) -> Option<String> {
+    serde_json::from_str::<serde_json::Value>(request_json)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("templateId")
+                .and_then(|value| value.as_str())
+                .map(ToString::to_string)
+        })
 }
 
 fn apply_migrations(connection: &mut Connection) -> Result<(), DbError> {

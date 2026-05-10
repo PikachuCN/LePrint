@@ -87,3 +87,28 @@ export interface TemplatePreviewResponse {
   heightPx: number;
   dataUrl: string;
 }
+
+export type PrintJobStatus =
+  | 'queued'
+  | 'rendering'
+  | 'spooling'
+  | 'printing'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
+
+export interface PrintHistoryItem {
+  id: number;
+  jobId: string;
+  printerName: string;
+  templateId?: string;
+  status: PrintJobStatus;
+  summaryJson: string;
+  createdAt: string;
+}
+
+export interface PrintHistoryResponse {
+  items: PrintHistoryItem[];
+  page: number;
+  pageSize: number;
+}

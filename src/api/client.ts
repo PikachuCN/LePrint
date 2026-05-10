@@ -1,6 +1,7 @@
 import type {
   HealthResponse,
   LabelTemplate,
+  PrintHistoryResponse,
   PrinterListResponse,
   TemplateListResponse,
   TemplatePreviewRequest,
@@ -57,4 +58,16 @@ export async function previewTemplate(
     throw new Error(`预览模板失败：${response.status}`);
   }
   return response.json() as Promise<TemplatePreviewResponse>;
+}
+
+export async function getPrintHistory(page = 1, pageSize = 20): Promise<PrintHistoryResponse> {
+  const search = new URLSearchParams({
+    page: String(page),
+    pageSize: String(pageSize),
+  });
+  const response = await fetch(`${baseUrl}/print/history?${search.toString()}`);
+  if (!response.ok) {
+    throw new Error(`读取打印历史失败：${response.status}`);
+  }
+  return response.json() as Promise<PrintHistoryResponse>;
 }

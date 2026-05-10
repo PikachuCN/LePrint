@@ -50,7 +50,7 @@ pub struct PreviewOptions {
     pub crop: Option<PreviewCrop>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewCrop {
     pub x_px: u32,

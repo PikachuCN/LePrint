@@ -113,7 +113,6 @@ Host: 127.0.0.1:17888
 - `POST /print/jobs`
 - `GET /print/jobs/{jobId}`
 - `DELETE /print/jobs/{jobId}`
-- `GET /print/history`
 - `POST /ai/templates/generate`
 
 ## WS /events
@@ -479,6 +478,37 @@ Host: 127.0.0.1:17888
 ## DELETE /print/jobs/{jobId}
 
 取消打印任务。当前 Windows GDI 直投版本还不能可靠取消已提交任务，接口会返回中文错误；后续队列里程碑会补齐取消逻辑。
+
+## GET /print/history
+
+分页读取打印历史。
+
+请求示例：
+
+```http
+GET /api/v1/print/history?page=1&pageSize=20 HTTP/1.1
+Host: 127.0.0.1:17888
+```
+
+响应示例：
+
+```json
+{
+  "items": [
+    {
+      "id": 1,
+      "jobId": "job_1788888888888",
+      "printerName": "Microsoft Print to PDF",
+      "templateId": "asset-50x30",
+      "status": "completed",
+      "summaryJson": "{\"totalItems\":1,\"renderedItems\":1,\"printedItems\":1,\"copies\":1}",
+      "createdAt": "2026-05-10T14:00:00+08:00"
+    }
+  ],
+  "page": 1,
+  "pageSize": 20
+}
+```
 
 ## 错误码初稿
 

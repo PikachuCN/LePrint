@@ -3,7 +3,7 @@ use tower_http::cors::{Any, CorsLayer};
 
 use crate::{config::SecurityConfig, security, storage::db::Database};
 
-use super::{embedded_demo, health, print_jobs, printers, service, templates};
+use super::{embedded_demo, health, history, print_jobs, printers, service, templates};
 
 #[derive(Debug, Clone)]
 pub struct ApiState {
@@ -42,6 +42,7 @@ pub fn router(state: ApiState) -> Router {
             "/api/v1/print/jobs/{jobId}",
             get(print_jobs::get).delete(print_jobs::cancel),
         )
+        .route("/api/v1/print/history", get(history::list))
         .route(
             "/api/v1/events",
             get(super::websocket::events).route_layer(middleware::from_fn_with_state(

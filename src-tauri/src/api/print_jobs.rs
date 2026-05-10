@@ -19,10 +19,11 @@ use crate::{
         html_builder,
         webview_capture::render_preview_bitmap,
     },
+    storage::db::StoredPrintJob,
     template::schema::LabelTemplate,
 };
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreatePrintJobRequest {
     pub printer_name: String,
@@ -37,7 +38,7 @@ pub struct CreatePrintJobRequest {
     pub options: PrintJobOptions,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PrintJobOptions {
     #[serde(default)]
@@ -54,7 +55,7 @@ pub struct PrintJobOptions {
     pub crop: Option<templates::PreviewCrop>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PrintPaper {
     pub width_mm: f64,
@@ -90,39 +91,87 @@ pub async fn create(
     };
     let job_id = format!("job_{}", Utc::now().timestamp_millis());
     let backend = WindowsPrinterBackend;
+    let created_at = Utc::now().to_rfc3339();
+    let request_json = serde_json::to_string(&request)
+        .map_err(|error| error_response(StatusCode::BAD_REQUEST, error.to_string()))?;
+    let mut rendered_items = 0;
+    let mut printed_items = 0;
+    let mut status = PrintJobStatus::Completed;
+    let mut error_json = None;
 
     for (index, data) in items.iter().enumerate() {
-        let _html = html_builder::build_label_html(&template, data, request.options.debug_grid)
-            .map_err(|error| error_response(StatusCode::BAD_REQUEST, error))?;
-        let bitmap = render_preview_bitmap(&template, data, false)
-            .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error))?;
-        let bitmap = transform_bitmap(&bitmap, &bitmap_options(&request.options))
-            .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error))?;
-        backend
-            .print_bitmap(PrintBitmapJob {
+        let print_result = (|| {
+            let _html =
+                html_builder::build_label_html(&template, data, request.options.debug_grid)?;
+            let bitmap = render_preview_bitmap(&template, data, false)?;
+            let bitmap = transform_bitmap(&bitmap, &bitmap_options(&request.options))?;
+            rendered_items += 1;
+            backend.print_bitmap(PrintBitmapJob {
                 job_id: format!("{job_id}_{index}"),
                 printer_name: request.printer_name.clone(),
                 document_name: format!("LabelPrintServer {job_id}"),
                 bitmap,
                 copies: request.copies.max(1),
-            })
-            .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error))?;
+            })?;
+            printed_items += 1;
+            Ok::<(), String>(())
+        })();
+
+        if let Err(error) = print_result {
+            status = PrintJobStatus::Failed;
+            error_json = Some(json!({ "message": error }).to_string());
+            break;
+        }
+    }
+
+    state
+        .database
+        .insert_print_job(&StoredPrintJob {
+            id: job_id.clone(),
+            printer_name: request.printer_name.clone(),
+            status: status.clone(),
+            total_items: items.len(),
+            rendered_items,
+            printed_items,
+            copies: request.copies.max(1),
+            request_json,
+            error_json: error_json.clone(),
+            created_at: created_at.clone(),
+            updated_at: Utc::now().to_rfc3339(),
+        })
+        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+
+    if let Some(error_json) = error_json {
+        return Err(error_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            error_json,
+        ));
     }
 
     Ok(Json(CreatePrintJobResponse {
         job_id,
-        status: PrintJobStatus::Completed,
+        status,
         total_items: items.len(),
         copies: request.copies.max(1),
     }))
 }
 
-pub async fn get(Path(job_id): Path<String>) -> Json<PrintJobStatusResponse> {
-    let backend = WindowsPrinterBackend;
-    let status = backend
-        .get_job_status(&job_id)
-        .unwrap_or(PrintJobStatus::Completed);
-    Json(PrintJobStatusResponse { job_id, status })
+pub async fn get(
+    State(state): State<ApiState>,
+    Path(job_id): Path<String>,
+) -> Result<Json<PrintJobStatusResponse>, Response> {
+    let status = state
+        .database
+        .get_print_job(&job_id)
+        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+        .map(|job| job.status)
+        .unwrap_or_else(|| {
+            let backend = WindowsPrinterBackend;
+            backend
+                .get_job_status(&job_id)
+                .unwrap_or(PrintJobStatus::Completed)
+        });
+    Ok(Json(PrintJobStatusResponse { job_id, status }))
 }
 
 pub async fn cancel(Path(job_id): Path<String>) -> Result<StatusCode, Response> {
