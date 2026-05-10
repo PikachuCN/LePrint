@@ -13,10 +13,16 @@ import {
   Tag,
   Typography,
 } from '@arco-design/web-react';
-import { IconEye, IconRobot, IconSave } from '@arco-design/web-react/icon';
+import { IconEye, IconPrinter, IconRobot, IconSave } from '@arco-design/web-react/icon';
 import type { CSSProperties } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { generateTemplate, getTemplates, previewTemplate, saveTemplate } from '../api/client';
+import {
+  createPrintJob,
+  generateTemplate,
+  getTemplates,
+  previewTemplate,
+  saveTemplate,
+} from '../api/client';
 import type { LabelTemplate } from '../api/types';
 
 const { Paragraph, Text } = Typography;
@@ -42,8 +48,10 @@ export function TemplateEditor() {
   const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [savingLayout, setSavingLayout] = useState(false);
+  const [printingTest, setPrintingTest] = useState(false);
   const [generating, setGenerating] = useState(false);
   const canvasRef = useRef<HTMLDivElement | null>(null);
+  const [printerName, setPrinterName] = useState('Microsoft Print to PDF');
   const [testData, setTestData] = useState(
     JSON.stringify(
       {
@@ -176,6 +184,51 @@ export function TemplateEditor() {
     }
   }
 
+  async function printTestLabel() {
+    if (!activeTemplate) {
+      Message.warning('请先选择模板');
+      return;
+    }
+    if (!printerName.trim()) {
+      Message.warning('请先填写打印机名称');
+      return;
+    }
+
+    let data: Record<string, unknown>;
+    try {
+      data = JSON.parse(testData) as Record<string, unknown>;
+    } catch {
+      Message.error('测试数据必须是合法 JSON 对象');
+      return;
+    }
+
+    setPrintingTest(true);
+    try {
+      const job = await createPrintJob({
+        printerName,
+        templateId: activeTemplate.id,
+        copies: 1,
+        data: [data],
+        options: {
+          debugGrid: true,
+          dpi: activeTemplate.size.dpi,
+          paper: {
+            widthMm: activeTemplate.size.widthMm,
+            heightMm: activeTemplate.size.heightMm,
+          },
+          rotation: activeTemplate.layout.rotation,
+          mirrorX: activeTemplate.layout.mirrorX,
+          mirrorY: activeTemplate.layout.mirrorY,
+        },
+      });
+      Message.success(`测试打印任务已提交：${job.jobId}`);
+    } catch (error) {
+      Message.error(error instanceof Error ? error.message : '提交测试打印失败');
+    } finally {
+      setPrintingTest(false);
+    }
+  }
+
   function moveComponent(componentId: string, nextXmm: number, nextYmm: number) {
     if (!activeTemplate) {
       return;
@@ -292,6 +345,9 @@ export function TemplateEditor() {
               <Button icon={<IconEye />} loading={loadingPreview} onClick={loadPreview}>
                 预览
               </Button>
+              <Button icon={<IconPrinter />} loading={printingTest} onClick={printTestLabel}>
+                测试打印
+              </Button>
               <Button icon={<IconSave />} loading={savingLayout} disabled={!dirty} onClick={saveLayout}>
                 保存布局
               </Button>
@@ -356,6 +412,12 @@ export function TemplateEditor() {
         </Card>
         <Card title="测试数据" className="editor-panel">
           <Paragraph type="secondary">预览时会使用这份 JSON 数据绑定变量。</Paragraph>
+          <Input
+            value={printerName}
+            placeholder="打印机名称"
+            onChange={setPrinterName}
+            style={{ marginBottom: 12 }}
+          />
           <Input.TextArea
             value={testData}
             autoSize={{ minRows: 8, maxRows: 14 }}
