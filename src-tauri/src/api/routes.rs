@@ -1,13 +1,14 @@
 use axum::{middleware, routing::get, Router};
 use tower_http::cors::{Any, CorsLayer};
 
-use crate::{config::SecurityConfig, security};
+use crate::{config::SecurityConfig, security, storage::db::Database};
 
-use super::{embedded_demo, health, printers, service};
+use super::{embedded_demo, health, printers, service, templates};
 
 #[derive(Debug, Clone)]
 pub struct ApiState {
     pub security: SecurityConfig,
+    pub database: Database,
 }
 
 pub fn router(state: ApiState) -> Router {
@@ -18,6 +19,16 @@ pub fn router(state: ApiState) -> Router {
         .route(
             "/api/v1/printers/{printerName}/capabilities",
             get(printers::capabilities),
+        )
+        .route(
+            "/api/v1/templates",
+            get(templates::list).post(templates::create),
+        )
+        .route(
+            "/api/v1/templates/{templateId}",
+            get(templates::get)
+                .put(templates::update)
+                .delete(templates::delete),
         )
         .route(
             "/api/v1/events",

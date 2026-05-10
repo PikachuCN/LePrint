@@ -16,3 +16,46 @@ export interface PrinterInfo {
 export interface PrinterListResponse {
   items: PrinterInfo[];
 }
+
+export type TemplateMode = 'structured' | 'html';
+
+export type TemplateParamType = 'string' | 'number' | 'date' | 'boolean' | 'object' | 'array';
+
+export interface LabelTemplate {
+  id: string;
+  name: string;
+  mode: TemplateMode;
+  version: number;
+  size: {
+    widthMm: number;
+    heightMm: number;
+    dpi: 203 | 300 | 600;
+  };
+  layout: {
+    marginLeftMm?: number;
+    marginTopMm?: number;
+    marginRightMm?: number;
+    marginBottomMm?: number;
+    rotation?: 0 | 90 | 180 | 270;
+    mirrorX?: boolean;
+    mirrorY?: boolean;
+  };
+  params: Array<{
+    name: string;
+    type: TemplateParamType;
+    required: boolean;
+    defaultValue?: unknown;
+    description?: string;
+  }>;
+  components: Array<Record<string, unknown>>;
+  html?: {
+    content: string;
+    css?: string;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TemplateListResponse {
+  items: LabelTemplate[];
+}

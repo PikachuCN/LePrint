@@ -109,11 +109,7 @@ Host: 127.0.0.1:17888
 
 后续将补充：
 
-- `GET /printers`
-- `GET /printers/{printerName}/capabilities`
 - `POST /printers/{printerName}/papers/custom`
-- `GET /templates`
-- `POST /templates`
 - `POST /templates/preview`
 - `POST /print/jobs`
 - `GET /print/jobs/{jobId}`
@@ -210,6 +206,156 @@ Host: 127.0.0.1:17888
   },
   "supportsCustomPaper": false
 }
+```
+
+## GET /templates
+
+读取模板列表。首次启动会自动写入内置固定资产模板 `asset-50x30`。
+
+请求示例：
+
+```http
+GET /api/v1/templates HTTP/1.1
+Host: 127.0.0.1:17888
+```
+
+响应示例：
+
+```json
+{
+  "items": [
+    {
+      "id": "asset-50x30",
+      "name": "固定资产标签 50x30",
+      "mode": "structured",
+      "version": 1,
+      "size": {
+        "widthMm": 50,
+        "heightMm": 30,
+        "dpi": 203
+      },
+      "layout": {
+        "rotation": 0,
+        "mirrorX": false,
+        "mirrorY": false
+      },
+      "params": [
+        {
+          "name": "assetCode",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "components": [],
+      "createdAt": "2026-05-10T12:00:00+08:00",
+      "updatedAt": "2026-05-10T12:00:00+08:00"
+    }
+  ]
+}
+```
+
+## POST /templates
+
+创建或覆盖模板。当前版本会校验模板基础字段、尺寸、DPI、组件坐标和 HTML 模板内容。
+
+请求示例：
+
+```http
+POST /api/v1/templates HTTP/1.1
+Host: 127.0.0.1:17888
+Content-Type: application/json
+```
+
+```json
+{
+  "id": "simple-50x30",
+  "name": "简单标签 50x30",
+  "mode": "structured",
+  "version": 1,
+  "size": {
+    "widthMm": 50,
+    "heightMm": 30,
+    "dpi": 203
+  },
+  "layout": {
+    "rotation": 0,
+    "mirrorX": false,
+    "mirrorY": false
+  },
+  "params": [],
+  "components": [],
+  "createdAt": "2026-05-10T12:00:00+08:00",
+  "updatedAt": "2026-05-10T12:00:00+08:00"
+}
+```
+
+响应示例：
+
+```json
+{
+  "id": "simple-50x30",
+  "name": "简单标签 50x30",
+  "mode": "structured",
+  "version": 1,
+  "size": {
+    "widthMm": 50,
+    "heightMm": 30,
+    "dpi": 203
+  },
+  "layout": {
+    "rotation": 0,
+    "mirrorX": false,
+    "mirrorY": false
+  },
+  "params": [],
+  "components": [],
+  "createdAt": "2026-05-10T12:00:00+08:00",
+  "updatedAt": "2026-05-10T12:00:00+08:00"
+}
+```
+
+## GET /templates/{templateId}
+
+读取单个模板。
+
+请求示例：
+
+```http
+GET /api/v1/templates/asset-50x30 HTTP/1.1
+Host: 127.0.0.1:17888
+```
+
+响应示例同 `POST /templates`。
+
+## PUT /templates/{templateId}
+
+按路径中的 `templateId` 保存模板。服务端会以路径参数为准覆盖请求体中的 `id`。
+
+请求示例：
+
+```http
+PUT /api/v1/templates/asset-50x30 HTTP/1.1
+Host: 127.0.0.1:17888
+Content-Type: application/json
+```
+
+响应示例同 `POST /templates`。
+
+## DELETE /templates/{templateId}
+
+删除模板。
+
+请求示例：
+
+```http
+DELETE /api/v1/templates/asset-50x30 HTTP/1.1
+Host: 127.0.0.1:17888
+```
+
+成功响应：
+
+```http
+HTTP/1.1 204 No Content
 ```
 
 ## 错误码初稿

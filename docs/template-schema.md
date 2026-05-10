@@ -1,8 +1,137 @@
 # 模板结构文档
 
-本文件将在模板 Schema 里程碑中补全。当前约束如下：
+模板支持 `structured` 和 `html` 两种模式。两种模式最终都会进入统一链路：模板和数据合并为 HTML，再通过 WebView2 渲染为位图，经过 BitmapOps 后交给 Windows GDI 打印。
 
-- 模板支持 `structured` 和 `html` 两种模式。
-- 两种模式最终都进入统一渲染链路。
-- 结构化组件使用毫米坐标。
-- 毫米到像素换算公式为 `px = mm / 25.4 * dpi`。
+## 基础结构
+
+```json
+{
+  "id": "asset-50x30",
+  "name": "固定资产标签 50x30",
+  "mode": "structured",
+  "version": 1,
+  "size": {
+    "widthMm": 50,
+    "heightMm": 30,
+    "dpi": 203
+  },
+  "layout": {
+    "rotation": 0,
+    "mirrorX": false,
+    "mirrorY": false
+  },
+  "params": [
+    {
+      "name": "assetCode",
+      "type": "string",
+      "required": true
+    }
+  ],
+  "components": [],
+  "createdAt": "2026-05-10T12:00:00+08:00",
+  "updatedAt": "2026-05-10T12:00:00+08:00"
+}
+```
+
+## 字段约束
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | string | 模板唯一标识，不能为空 |
+| `name` | string | 模板名称，不能为空 |
+| `mode` | `structured` 或 `html` | 模板模式 |
+| `version` | number | 模板版本 |
+| `size.widthMm` | number | 标签宽度，单位毫米 |
+| `size.heightMm` | number | 标签高度，单位毫米 |
+| `size.dpi` | `203`、`300`、`600` | 目标打印 DPI |
+| `layout.rotation` | `0`、`90`、`180`、`270` | 打印旋转角度 |
+| `layout.mirrorX` | boolean | 是否水平镜像 |
+| `layout.mirrorY` | boolean | 是否垂直镜像 |
+| `params` | array | 模板变量声明 |
+| `components` | array | 结构化组件列表 |
+| `html` | object | HTML 模板内容，仅 `html` 模式必填 |
+
+毫米到像素换算公式为：
+
+```text
+px = mm / 25.4 * dpi
+```
+
+## 参数类型
+
+`params[].type` 支持：
+
+- `string`
+- `number`
+- `date`
+- `boolean`
+- `object`
+- `array`
+
+## 当前支持的组件
+
+当前 Rust Schema 已支持 `text`、`qrcode`、`rect`，后续会继续补充条形码、图片、线条和 HTML 片段。
+
+### text
+
+```json
+{
+  "id": "assetName",
+  "type": "text",
+  "xMm": 2,
+  "yMm": 8,
+  "widthMm": 32,
+  "heightMm": 6,
+  "binding": "assetName",
+  "style": {
+    "fontSizePt": 10,
+    "autoFit": true,
+    "bold": true
+  }
+}
+```
+
+### qrcode
+
+```json
+{
+  "id": "qr",
+  "type": "qrcode",
+  "xMm": 36,
+  "yMm": 5,
+  "widthMm": 12,
+  "heightMm": 12,
+  "binding": "assetCode",
+  "errorCorrection": "M"
+}
+```
+
+### rect
+
+```json
+{
+  "id": "border",
+  "type": "rect",
+  "xMm": 0.5,
+  "yMm": 0.5,
+  "widthMm": 49,
+  "heightMm": 29,
+  "style": {
+    "border": {
+      "widthPx": 1,
+      "color": "#000"
+    }
+  }
+}
+```
+
+## 校验规则
+
+- 模板 `id` 和 `name` 不能为空。
+- 宽高必须大于 `0mm`。
+- DPI 仅允许 `203`、`300`、`600`。
+- `html` 模式必须提供 `html.content`。
+- 组件 `id` 不能为空。
+- 组件宽高必须大于 `0mm`。
+- 组件坐标不能为负数。
+- 组件不能超出标签范围。

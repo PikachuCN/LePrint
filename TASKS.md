@@ -86,12 +86,12 @@
 
 ## Milestone 8：模板 Schema 和 CRUD
 
-- [ ] 实现模板 Rust 结构体。
-- [ ] 实现 schema 校验。
-- [ ] 实现模板 CRUD API。
-- [ ] SQLite 存储模板。
+- [x] 实现模板 Rust 结构体。
+- [x] 实现 schema 校验。
+- [x] 实现模板 CRUD API。
+- [x] SQLite 存储模板。
 - [ ] 导入导出模板。
-- [ ] 内置固定资产模板。
+- [x] 内置固定资产模板。
 
 提交：`feat(template): add template schema and crud api`
 

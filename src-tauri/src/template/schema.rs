@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-// 模板结构会与前端 TypeScript 类型保持同构，后续再补充完整组件枚举。
-#[allow(dead_code)]
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LabelTemplate {
@@ -9,12 +8,152 @@ pub struct LabelTemplate {
     pub name: String,
     pub mode: TemplateMode,
     pub version: u32,
+    pub size: LabelSize,
+    pub layout: LabelLayout,
+    pub params: Vec<TemplateParam>,
+    pub components: Vec<LabelComponent>,
+    pub html: Option<HtmlTemplate>,
+    pub created_at: String,
+    pub updated_at: String,
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "lowercase")]
 pub enum TemplateMode {
     Structured,
     Html,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabelSize {
+    pub width_mm: f64,
+    pub height_mm: f64,
+    pub dpi: u32,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabelLayout {
+    pub margin_left_mm: Option<f64>,
+    pub margin_top_mm: Option<f64>,
+    pub margin_right_mm: Option<f64>,
+    pub margin_bottom_mm: Option<f64>,
+    pub rotation: Option<u16>,
+    pub mirror_x: Option<bool>,
+    pub mirror_y: Option<bool>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateParam {
+    pub name: String,
+    #[serde(rename = "type")]
+    pub param_type: TemplateParamType,
+    pub required: bool,
+    pub default_value: Option<Value>,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TemplateParamType {
+    String,
+    Number,
+    Date,
+    Boolean,
+    Object,
+    Array,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HtmlTemplate {
+    pub content: String,
+    pub css: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum LabelComponent {
+    Text(Box<TextComponent>),
+    Qrcode(Box<QrCodeComponent>),
+    Rect(Box<RectComponent>),
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComponentBase {
+    pub id: String,
+    pub x_mm: f64,
+    pub y_mm: f64,
+    pub width_mm: f64,
+    pub height_mm: f64,
+    pub name: Option<String>,
+    pub rotate: Option<f64>,
+    pub visible: Option<bool>,
+    pub z_index: Option<i32>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextComponent {
+    #[serde(flatten)]
+    pub base: ComponentBase,
+    pub text: Option<String>,
+    pub binding: Option<String>,
+    pub style: TextStyle,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QrCodeComponent {
+    #[serde(flatten)]
+    pub base: ComponentBase,
+    pub value: Option<String>,
+    pub binding: Option<String>,
+    pub error_correction: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RectComponent {
+    #[serde(flatten)]
+    pub base: ComponentBase,
+    pub style: RectStyle,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextStyle {
+    pub font_family: Option<String>,
+    pub font_size_pt: Option<f64>,
+    pub min_font_size_pt: Option<f64>,
+    pub max_font_size_pt: Option<f64>,
+    pub auto_fit: Option<bool>,
+    pub bold: Option<bool>,
+    pub italic: Option<bool>,
+    pub reverse: Option<bool>,
+    pub multiline: Option<bool>,
+    pub line_height: Option<f64>,
+    pub align: Option<String>,
+    pub vertical_align: Option<String>,
+    pub border: Option<BorderStyle>,
+    pub background: Option<String>,
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RectStyle {
+    pub border: Option<BorderStyle>,
+    pub background: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BorderStyle {
+    pub width_px: u32,
+    pub color: String,
+    pub style: Option<String>,
 }

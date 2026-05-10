@@ -19,7 +19,8 @@ pub fn run() {
     let _log_guard = logging::init(&paths.logs_dir);
     info!(app_data_dir = %paths.app_data_dir.display(), "便携模式目录已准备完成。");
     let app_config = config::load_or_create(&paths.config_path).expect("读取或创建配置文件失败");
-    storage::db::initialize(&paths.database_path).expect("初始化 SQLite 数据库失败");
+    let database = storage::db::Database::new(paths.database_path.clone());
+    database.initialize().expect("初始化 SQLite 数据库失败");
     if let Err(error) = webview2_runtime::ensure_webview2_runtime() {
         tracing::error!(%error, "WebView2 Runtime 检测失败。");
         panic!("{error}");
@@ -34,6 +35,7 @@ pub fn run() {
             // 本阶段先启动最小本地 API；后续会在这里接入托盘、配置和 WebView2 检测。
             api::service::spawn_local_api(api::routes::ApiState {
                 security: app_config.security.clone(),
+                database: database.clone(),
             });
             tray::create_tray(app.handle())?;
             Ok(())
