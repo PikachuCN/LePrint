@@ -146,6 +146,72 @@ ws://127.0.0.1:17888/api/v1/events
 }
 ```
 
+## GET /printers
+
+读取 Windows 打印机列表。
+
+请求示例：
+
+```http
+GET /api/v1/printers HTTP/1.1
+Host: 127.0.0.1:17888
+```
+
+响应示例：
+
+```json
+{
+  "items": [
+    {
+      "name": "Microsoft Print to PDF",
+      "isDefault": true,
+      "driverName": "Microsoft Print To PDF",
+      "portName": "PORTPROMPT:",
+      "status": "ready"
+    }
+  ]
+}
+```
+
+## GET /printers/{printerName}/capabilities
+
+读取打印机能力。当前版本先返回保守默认能力，后续会接入驱动纸张、DPI 和可打印区域。
+
+请求示例：
+
+```http
+GET /api/v1/printers/Microsoft%20Print%20to%20PDF/capabilities HTTP/1.1
+Host: 127.0.0.1:17888
+```
+
+响应示例：
+
+```json
+{
+  "name": "Microsoft Print to PDF",
+  "dpi": {
+    "x": 203,
+    "y": 203
+  },
+  "papers": [
+    {
+      "id": "label_50x30",
+      "name": "50mm x 30mm",
+      "widthMm": 50,
+      "heightMm": 30,
+      "source": "default"
+    }
+  ],
+  "printableArea": {
+    "leftMm": 0,
+    "topMm": 0,
+    "widthMm": 50,
+    "heightMm": 30
+  },
+  "supportsCustomPaper": false
+}
+```
+
 ## 错误码初稿
 
 | 错误码 | 含义 |

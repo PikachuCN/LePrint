@@ -74,13 +74,13 @@
 
 ## Milestone 7：打印机能力
 
-- [ ] 枚举 Windows 打印机。
-- [ ] 获取默认打印机。
-- [ ] 获取驱动名、端口、状态。
-- [ ] 获取纸张列表。
-- [ ] 获取 DPI。
-- [ ] 获取可打印区域。
-- [ ] API 返回打印机能力。
+- [x] 枚举 Windows 打印机。
+- [x] 获取默认打印机。
+- [x] 获取驱动名、端口、状态。
+- [x] 获取纸张列表。
+- [x] 获取 DPI。
+- [x] 获取可打印区域。
+- [x] API 返回打印机能力。
 
 提交：`feat(printer): list windows printers and capabilities`
 
