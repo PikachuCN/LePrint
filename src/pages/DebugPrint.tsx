@@ -3,6 +3,7 @@ import {
   Form,
   Grid,
   Image,
+  Input,
   InputNumber,
   Message,
   Select,
@@ -44,6 +45,7 @@ import type {
 const { Paragraph } = Typography;
 const canvasWidthPx = 560;
 const defaultPaper = createFallbackPaper(50, 30);
+const customPaperPrefix = 'custom_';
 
 interface DebugComponent {
   id: string;
@@ -68,18 +70,31 @@ export function DebugPrint() {
   const [selectedTemplateId, setSelectedTemplateId] = useState('asset-50x30');
   const [capabilities, setCapabilities] = useState<PrinterCapabilities | null>(null);
   const [selectedPaperId, setSelectedPaperId] = useState(defaultPaper.id);
+  const [customPaperSize, setCustomPaperSize] = useState({ widthMm: 50, heightMm: 30 });
+  const [customPaperName, setCustomPaperName] = useState('自定义纸张');
   const [calibration, setCalibration] = useState<PrinterCalibration>(() =>
     createDefaultCalibration('Microsoft Print to PDF', defaultPaper.id, 203),
   );
 
+  const customPaper = useMemo(
+    () => ({
+      ...createFallbackPaper(customPaperSize.widthMm, customPaperSize.heightMm),
+      id: customPaperId(customPaperSize.widthMm, customPaperSize.heightMm),
+      name: customPaperName.trim() || '自定义纸张',
+      source: 'custom',
+    }),
+    [customPaperName, customPaperSize],
+  );
   const paperOptions = useMemo(
-    () => buildPaperOptions(capabilities, defaultPaper),
-    [capabilities],
+    () => [...buildPaperOptions(capabilities, defaultPaper), customPaper],
+    [capabilities, customPaper],
   );
   const selectedPaper = useMemo(
-    () => findPaperById(paperOptions, selectedPaperId) ?? paperOptions[0] ?? defaultPaper,
-    [paperOptions, selectedPaperId],
+    () => (isCustomPaperId(selectedPaperId) ? customPaper : findPaperById(paperOptions, selectedPaperId) ?? paperOptions[0] ?? defaultPaper),
+    [customPaper, paperOptions, selectedPaperId],
   );
+  const driverPaperCount = capabilities?.papers.length ?? 0;
+  const isCustomPaper = isCustomPaperId(selectedPaperId);
   const printableArea = useMemo(
     () => printableAreaForPaper(capabilities, selectedPaper),
     [capabilities, selectedPaper],
@@ -174,7 +189,7 @@ export function DebugPrint() {
       const response = await getPrinterCapabilities(printerName);
       setCapabilities(response);
       setSelectedPaperId((current) =>
-        response.papers.some((paper) => paper.id === current)
+        isCustomPaperId(current) || response.papers.some((paper) => paper.id === current)
           ? current
           : response.papers[0]?.id ?? defaultPaper.id,
       );
@@ -266,6 +281,21 @@ export function DebugPrint() {
       ...current,
       paperKey: paperId,
     }));
+  }
+
+  function updateCustomPaperName(name: string) {
+    setCustomPaperName(name);
+  }
+
+  function updateCustomPaperSize(patch: Partial<{ widthMm: number; heightMm: number }>) {
+    setCustomPaperSize((current) => {
+      const next = {
+        widthMm: patch.widthMm ?? current.widthMm,
+        heightMm: patch.heightMm ?? current.heightMm,
+      };
+      setSelectedPaperId(customPaperId(next.widthMm, next.heightMm));
+      return next;
+    });
   }
 
   function resetCalibration() {
@@ -401,6 +431,55 @@ export function DebugPrint() {
                 ))}
               </Select>
             </Form.Item>
+            <Space wrap style={{ marginBottom: 12 }}>
+              <Tag color={driverPaperCount > 0 ? 'arcoblue' : 'gray'}>
+                驱动纸张 {driverPaperCount} 个
+              </Tag>
+              <Tag color={capabilities?.supportsCustomPaper ? 'green' : 'orange'}>
+                {capabilities?.supportsCustomPaper ? '驱动声明支持自定义纸张' : '可使用应用内自定义纸张'}
+              </Tag>
+              <Button
+                size="mini"
+                icon={<IconRefresh />}
+                loading={loadingCapabilities}
+                disabled={!calibration.printerName}
+                onClick={() => void loadCapabilities(calibration.printerName)}
+              >
+                刷新纸张
+              </Button>
+            </Space>
+            {isCustomPaper ? (
+              <Grid.Row gutter={12}>
+                <Grid.Col span={8}>
+                  <Form.Item label="自定义名称">
+                    <Input
+                      value={customPaperName}
+                      onChange={updateCustomPaperName}
+                    />
+                  </Form.Item>
+                </Grid.Col>
+                <Grid.Col span={8}>
+                  <Form.Item label="自定义宽度 mm">
+                    <InputNumber
+                      value={customPaper.widthMm}
+                      min={1}
+                      precision={2}
+                      onChange={(value) => updateCustomPaperSize({ widthMm: Number(value ?? 1) })}
+                    />
+                  </Form.Item>
+                </Grid.Col>
+                <Grid.Col span={8}>
+                  <Form.Item label="自定义高度 mm">
+                    <InputNumber
+                      value={customPaper.heightMm}
+                      min={1}
+                      precision={2}
+                      onChange={(value) => updateCustomPaperSize({ heightMm: Number(value ?? 1) })}
+                    />
+                  </Form.Item>
+                </Grid.Col>
+              </Grid.Row>
+            ) : null}
             <Grid.Row gutter={12}>
               <Grid.Col span={8}>
                 <Form.Item label="DPI">
@@ -642,4 +721,12 @@ function normalizeDebugComponent(component: Record<string, unknown>): DebugCompo
 
 function numberValue(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+}
+
+function customPaperId(widthMm: number, heightMm: number) {
+  return `${customPaperPrefix}${paperSizeKey(widthMm, heightMm)}`;
+}
+
+function isCustomPaperId(paperId: string) {
+  return paperId.startsWith(customPaperPrefix);
 }

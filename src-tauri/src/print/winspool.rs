@@ -1,9 +1,21 @@
-use std::{ffi::OsString, os::windows::ffi::OsStringExt, ptr};
+use std::{collections::HashSet, ffi::OsString, os::windows::ffi::OsStringExt, ptr};
 
-use windows_sys::Win32::Graphics::Printing::{
-    EnumPrintersW, GetDefaultPrinterW, PRINTER_ENUM_CONNECTIONS, PRINTER_ENUM_LOCAL,
-    PRINTER_INFO_2W, PRINTER_STATUS_ERROR, PRINTER_STATUS_OFFLINE, PRINTER_STATUS_PAUSED,
-    PRINTER_STATUS_PRINTING,
+use windows_sys::Win32::{
+    Foundation::POINT,
+    Graphics::{
+        Gdi::{
+            CreateDCW, DeleteDC, GetDeviceCaps, HORZRES, LOGPIXELSX, LOGPIXELSY, PHYSICALOFFSETX,
+            PHYSICALOFFSETY, VERTRES,
+        },
+        Printing::{
+            EnumPrintersW, GetDefaultPrinterW, PRINTER_ENUM_CONNECTIONS, PRINTER_ENUM_LOCAL,
+            PRINTER_INFO_2W, PRINTER_STATUS_ERROR, PRINTER_STATUS_OFFLINE, PRINTER_STATUS_PAUSED,
+            PRINTER_STATUS_PRINTING,
+        },
+    },
+    Storage::Xps::{
+        DeviceCapabilitiesW, DC_MAXEXTENT, DC_MINEXTENT, DC_PAPERNAMES, DC_PAPERS, DC_PAPERSIZE,
+    },
 };
 
 use super::backend::{
@@ -20,27 +32,34 @@ impl PrinterBackend for WindowsPrinterBackend {
 
     fn get_capabilities(&self, printer_name: &str) -> Result<PrinterCapabilities, String> {
         let printers = list_printers()?;
-        if !printers.iter().any(|printer| printer.name == printer_name) {
-            return Err(format!("未找到打印机：{printer_name}"));
-        }
+        let printer = printers
+            .iter()
+            .find(|printer| printer.name == printer_name)
+            .ok_or_else(|| format!("未找到打印机：{printer_name}"))?;
+        let dpi = query_printer_dpi(printer_name).unwrap_or(Dpi { x: 203, y: 203 });
+        let papers = query_driver_papers(printer).unwrap_or_else(|message| {
+            tracing::warn!("读取打印机纸张失败，使用默认纸张：{message}");
+            Vec::new()
+        });
+        let papers = if papers.is_empty() {
+            default_papers()
+        } else {
+            papers
+        };
+        let printable_area =
+            query_printable_area(printer_name, &dpi).unwrap_or_else(|| PrintableArea {
+                left_mm: 0.0,
+                top_mm: 0.0,
+                width_mm: papers[0].width_mm,
+                height_mm: papers[0].height_mm,
+            });
 
         Ok(PrinterCapabilities {
             name: printer_name.to_string(),
-            dpi: Dpi { x: 203, y: 203 },
-            papers: vec![PaperInfo {
-                id: "label_50x30".to_string(),
-                name: "50mm x 30mm".to_string(),
-                width_mm: 50.0,
-                height_mm: 30.0,
-                source: "default".to_string(),
-            }],
-            printable_area: PrintableArea {
-                left_mm: 0.0,
-                top_mm: 0.0,
-                width_mm: 50.0,
-                height_mm: 30.0,
-            },
-            supports_custom_paper: false,
+            dpi,
+            papers,
+            printable_area,
+            supports_custom_paper: query_custom_extent(printer),
         })
     }
 
@@ -179,6 +198,204 @@ fn map_status(status: u32) -> PrinterStatus {
     PrinterStatus::Unknown
 }
 
+fn query_driver_papers(printer: &PrinterInfo) -> Result<Vec<PaperInfo>, String> {
+    let count = device_capabilities(printer, DC_PAPERS, ptr::null_mut());
+    if count <= 0 {
+        return Err("打印机驱动未返回纸张数量".to_string());
+    }
+
+    let count = count as usize;
+    let mut paper_ids = vec![0_u16; count];
+    if device_capabilities(printer, DC_PAPERS, paper_ids.as_mut_ptr()) <= 0 {
+        return Err("读取打印机纸张编号失败".to_string());
+    }
+
+    let mut paper_names = vec![0_u16; count * 64];
+    let has_names = device_capabilities(printer, DC_PAPERNAMES, paper_names.as_mut_ptr()) > 0;
+
+    let mut paper_sizes = vec![POINT { x: 0, y: 0 }; count];
+    let has_sizes = device_capabilities(
+        printer,
+        DC_PAPERSIZE,
+        paper_sizes.as_mut_ptr().cast::<u16>(),
+    ) > 0;
+    if !has_sizes {
+        return Err("读取打印机纸张尺寸失败".to_string());
+    }
+
+    let mut seen = HashSet::new();
+    let mut papers = Vec::new();
+    for index in 0..count {
+        let size = paper_sizes[index];
+        let width_mm = tenths_mm_to_mm(size.x);
+        let height_mm = tenths_mm_to_mm(size.y);
+        if width_mm <= 0.0 || height_mm <= 0.0 {
+            continue;
+        }
+
+        let code = paper_ids[index];
+        let key = format!("driver_{code}_{}", paper_size_key(width_mm, height_mm));
+        if !seen.insert(key.clone()) {
+            continue;
+        }
+
+        let name = if has_names {
+            paper_name_from_slots(&paper_names, index).unwrap_or_else(|| format!("驱动纸张 {code}"))
+        } else {
+            format!("驱动纸张 {code}")
+        };
+        papers.push(PaperInfo {
+            id: key,
+            name,
+            width_mm,
+            height_mm,
+            source: "driver".to_string(),
+        });
+    }
+
+    if papers.is_empty() {
+        Err("打印机驱动返回的纸张尺寸不可用".to_string())
+    } else {
+        Ok(papers)
+    }
+}
+
+fn query_printer_dpi(printer_name: &str) -> Option<Dpi> {
+    with_printer_dc(printer_name, |hdc| {
+        let x = unsafe { GetDeviceCaps(hdc, LOGPIXELSX as i32) };
+        let y = unsafe { GetDeviceCaps(hdc, LOGPIXELSY as i32) };
+        (x > 0 && y > 0).then_some(Dpi {
+            x: x as u32,
+            y: y as u32,
+        })
+    })
+    .flatten()
+}
+
+fn query_printable_area(printer_name: &str, dpi: &Dpi) -> Option<PrintableArea> {
+    with_printer_dc(printer_name, |hdc| {
+        let left_px = unsafe { GetDeviceCaps(hdc, PHYSICALOFFSETX as i32) };
+        let top_px = unsafe { GetDeviceCaps(hdc, PHYSICALOFFSETY as i32) };
+        let width_px = unsafe { GetDeviceCaps(hdc, HORZRES as i32) };
+        let height_px = unsafe { GetDeviceCaps(hdc, VERTRES as i32) };
+        if width_px <= 0 || height_px <= 0 || dpi.x == 0 || dpi.y == 0 {
+            return None;
+        }
+
+        Some(PrintableArea {
+            left_mm: px_to_mm(left_px.max(0), dpi.x),
+            top_mm: px_to_mm(top_px.max(0), dpi.y),
+            width_mm: px_to_mm(width_px, dpi.x),
+            height_mm: px_to_mm(height_px, dpi.y),
+        })
+    })
+    .flatten()
+}
+
+fn query_custom_extent(printer: &PrinterInfo) -> bool {
+    let mut min_extent = POINT { x: 0, y: 0 };
+    let mut max_extent = POINT { x: 0, y: 0 };
+    let has_min = device_capabilities(
+        printer,
+        DC_MINEXTENT,
+        (&mut min_extent as *mut POINT).cast::<u16>(),
+    ) > 0;
+    let has_max = device_capabilities(
+        printer,
+        DC_MAXEXTENT,
+        (&mut max_extent as *mut POINT).cast::<u16>(),
+    ) > 0;
+
+    has_min
+        && has_max
+        && min_extent.x > 0
+        && min_extent.y > 0
+        && max_extent.x >= min_extent.x
+        && max_extent.y >= min_extent.y
+}
+
+fn with_printer_dc<T>(
+    printer_name: &str,
+    read: impl FnOnce(*mut std::ffi::c_void) -> T,
+) -> Option<T> {
+    let printer_name = to_wide(printer_name);
+    let hdc = unsafe { CreateDCW(ptr::null(), printer_name.as_ptr(), ptr::null(), ptr::null()) };
+    if hdc.is_null() {
+        return None;
+    }
+
+    let result = read(hdc);
+    unsafe {
+        DeleteDC(hdc);
+    }
+    Some(result)
+}
+
+fn device_capabilities(printer: &PrinterInfo, capability: u16, output: *mut u16) -> i32 {
+    let printer_name = to_wide(&printer.name);
+    let port_name = to_wide(&printer.port_name);
+    let port_ptr = if printer.port_name.is_empty() {
+        ptr::null()
+    } else {
+        port_name.as_ptr()
+    };
+
+    unsafe {
+        DeviceCapabilitiesW(
+            printer_name.as_ptr(),
+            port_ptr,
+            capability,
+            output,
+            ptr::null(),
+        )
+    }
+}
+
+fn default_papers() -> Vec<PaperInfo> {
+    vec![PaperInfo {
+        id: "label_50x30".to_string(),
+        name: "50mm x 30mm".to_string(),
+        width_mm: 50.0,
+        height_mm: 30.0,
+        source: "default".to_string(),
+    }]
+}
+
+fn to_wide(value: &str) -> Vec<u16> {
+    value.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn paper_name_from_slots(names: &[u16], index: usize) -> Option<String> {
+    let start = index.checked_mul(64)?;
+    let end = start.checked_add(64)?;
+    if end > names.len() {
+        return None;
+    }
+    let name = wide_slice_to_string(&names[start..end]).trim().to_string();
+    (!name.is_empty()).then_some(name)
+}
+
+fn tenths_mm_to_mm(value: i32) -> f64 {
+    f64::from(value) / 10.0
+}
+
+fn px_to_mm(value: i32, dpi: u32) -> f64 {
+    f64::from(value) / f64::from(dpi) * 25.4
+}
+
+fn paper_size_key(width_mm: f64, height_mm: f64) -> String {
+    format!("{}x{}", format_mm(width_mm), format_mm(height_mm))
+}
+
+fn format_mm(value: f64) -> String {
+    if (value.fract()).abs() < f64::EPSILON {
+        format!("{}", value as i64)
+    } else {
+        let text = format!("{value:.2}");
+        text.trim_end_matches('0').trim_end_matches('.').to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -194,5 +411,23 @@ mod tests {
             map_status(PRINTER_STATUS_OFFLINE | PRINTER_STATUS_PRINTING),
             PrinterStatus::Offline
         );
+    }
+
+    #[test]
+    fn reads_fixed_width_paper_name_slots() {
+        let mut names = vec![0_u16; 128];
+        let first: Vec<u16> = "50 x 30".encode_utf16().collect();
+        let second: Vec<u16> = "A4".encode_utf16().collect();
+        names[..first.len()].copy_from_slice(&first);
+        names[64..64 + second.len()].copy_from_slice(&second);
+
+        assert_eq!(paper_name_from_slots(&names, 0).as_deref(), Some("50 x 30"));
+        assert_eq!(paper_name_from_slots(&names, 1).as_deref(), Some("A4"));
+    }
+
+    #[test]
+    fn formats_paper_size_key_without_noisy_decimals() {
+        assert_eq!(paper_size_key(50.0, 30.0), "50x30");
+        assert_eq!(paper_size_key(50.25, 30.5), "50.25x30.5");
     }
 }
