@@ -20,6 +20,7 @@
 - 2026-05-10：调试页“打印校准页”按钮接入真实打印任务 API，校准页复用内置模板和当前校准参数提交到队列；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
 - 2026-05-10：打印任务 `options.paper` 已传递到 Windows GDI，并在本次打印 DC 的 `DEVMODE` 中设置自定义纸张宽高；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
 - 2026-05-10：补全统一错误码枚举和 JSON 错误响应模型，并接入打印机、模板、预览和打印任务等主要接口；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
+- 2026-05-10：补齐基础模板编辑器，支持模板选择、组件列表、毫米网格画布、组件选中、属性面板、测试 JSON 和预览 PNG；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
 
 ## Milestone 1：仓库与规范
 
@@ -174,14 +175,14 @@
 
 ## Milestone 14：模板编辑器
 
-- [ ] Arco 模板列表。
-- [ ] 模板编辑器。
+- [x] Arco 模板列表。
+- [x] 模板编辑器。
 - [ ] 组件拖动。
 - [ ] 大小调整。
 - [ ] 磁力对齐。
-- [ ] 属性面板。
-- [ ] 测试数据。
-- [ ] 预览。
+- [x] 属性面板。
+- [x] 测试数据。
+- [x] 预览。
 - [ ] 测试打印。
 
 提交：`feat(ui): add visual label template editor`

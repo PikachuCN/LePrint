@@ -106,6 +106,79 @@ body {
   text-align: center;
 }
 
+.editor-panel {
+  margin-bottom: 16px;
+}
+
+.editor-component-active {
+  background: #f2f6ff;
+}
+
+.editor-canvas-wrap {
+  max-width: 100%;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid #e5e6eb;
+  background: #f7f8fa;
+}
+
+.editor-label-canvas {
+  position: relative;
+  box-sizing: border-box;
+  flex: none;
+  border: 2px solid #1d2129;
+  background:
+    linear-gradient(#e5e8ef 1px, transparent 1px),
+    linear-gradient(90deg, #e5e8ef 1px, transparent 1px),
+    linear-gradient(#c9cdd4 1px, transparent 1px),
+    linear-gradient(90deg, #c9cdd4 1px, transparent 1px),
+    #ffffff;
+  background-size:
+    var(--editor-grid-1mm) var(--editor-grid-1mm),
+    var(--editor-grid-1mm) var(--editor-grid-1mm),
+    var(--editor-grid-5mm) var(--editor-grid-5mm),
+    var(--editor-grid-5mm) var(--editor-grid-5mm);
+  box-shadow: 0 6px 18px rgba(29, 33, 41, 0.08);
+}
+
+.editor-component {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  min-height: 14px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #165dff;
+  background: rgba(22, 93, 255, 0.08);
+  color: #1d2129;
+  cursor: pointer;
+}
+
+.editor-component:hover,
+.editor-component-selected {
+  border-color: #f53f3f;
+  background: rgba(245, 63, 63, 0.08);
+}
+
+.editor-component span {
+  max-width: 100%;
+  padding: 2px 4px;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-preview-image {
+  max-width: 100%;
+  border: 1px solid #e5e6eb;
+  background: #ffffff;
+}
+
 .settings-form {
   max-width: 520px;
 }
