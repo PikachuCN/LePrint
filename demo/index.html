@@ -13,25 +13,32 @@
       }
 
       main {
-        max-width: 920px;
+        max-width: 1080px;
         margin: 0 auto;
-        padding: 32px 20px;
+        padding: 28px 20px;
       }
 
       section {
-        margin-bottom: 20px;
-        padding: 20px;
+        margin-bottom: 16px;
+        padding: 18px;
         border: 1px solid #e5e6eb;
         border-radius: 8px;
         background: #ffffff;
+      }
+
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
       }
 
       button,
       a.button {
         display: inline-flex;
         align-items: center;
-        min-height: 36px;
-        padding: 0 14px;
+        min-height: 34px;
+        padding: 0 13px;
         border: 0;
         border-radius: 6px;
         background: #165dff;
@@ -40,11 +47,35 @@
         cursor: pointer;
       }
 
+      select,
+      textarea {
+        min-height: 34px;
+        border: 1px solid #c9cdd4;
+        border-radius: 6px;
+      }
+
+      select {
+        min-width: 260px;
+      }
+
+      textarea {
+        width: 100%;
+        min-height: 140px;
+        padding: 10px;
+        font-family: Consolas, monospace;
+      }
+
       pre {
         overflow: auto;
         padding: 12px;
         border-radius: 6px;
         background: #f2f3f5;
+      }
+
+      img {
+        max-width: 420px;
+        border: 1px solid #e5e6eb;
+        background: #fff;
       }
     </style>
   </head>
@@ -53,34 +84,115 @@
       <h1>标签打印服务 Demo</h1>
       <section>
         <h2>服务检查</h2>
-        <p>点击按钮检查本地服务是否已经运行。</p>
-        <button id="healthButton">检查服务</button>
-        <a class="button" href="labelprint://open">尝试拉起客户端</a>
+        <div class="row">
+          <button id="healthButton">检查服务</button>
+          <a class="button" href="labelprint://open">尝试拉起客户端</a>
+        </div>
         <pre id="healthResult">尚未检查</pre>
       </section>
+
       <section>
-        <h2>后续接入能力</h2>
-        <p>后续版本会在此页面支持获取打印机、选择模板、预览 PNG、执行打印和订阅 WebSocket 进度。</p>
+        <h2>打印接入</h2>
+        <div class="row">
+          <button id="loadButton">读取打印机和模板</button>
+          <select id="printerSelect"></select>
+          <select id="templateSelect"></select>
+        </div>
+        <p>测试数据</p>
+        <textarea id="dataInput">{
+  "assetCode": "FA-2026-0001",
+  "assetName": "ThinkPad X1",
+  "department": "IT 部门"
+}</textarea>
+        <div class="row">
+          <button id="previewButton">预览 PNG</button>
+          <button id="printButton">执行打印</button>
+        </div>
+        <p><img id="previewImage" alt="预览图" /></p>
+        <pre id="printResult">尚未打印</pre>
+      </section>
+
+      <section>
+        <h2>WebSocket 进度</h2>
+        <pre id="eventResult">尚未收到事件</pre>
       </section>
     </main>
-    <script>
-      const healthButton = document.querySelector("#healthButton");
-      const healthResult = document.querySelector("#healthResult");
 
-      // Demo 默认连接本机服务；第三方系统可以按需改为自己的封装。
+    <script type="module">
+      import { LabelPrintClient } from "./js/label-print-client.js";
+
+      const client = new LabelPrintClient();
+      const healthResult = document.querySelector("#healthResult");
+      const printResult = document.querySelector("#printResult");
+      const eventResult = document.querySelector("#eventResult");
+      const printerSelect = document.querySelector("#printerSelect");
+      const templateSelect = document.querySelector("#templateSelect");
+      const dataInput = document.querySelector("#dataInput");
+      const previewImage = document.querySelector("#previewImage");
+      let eventSocket;
+
+      function show(target, data) {
+        target.textContent = typeof data === "string" ? data : JSON.stringify(data, null, 2);
+      }
+
+      function readData() {
+        return JSON.parse(dataInput.value);
+      }
+
       async function checkHealth() {
-        healthResult.textContent = "正在检查...";
         try {
-          const response = await fetch("http://127.0.0.1:17888/api/v1/health");
-          const data = await response.json();
-          healthResult.textContent = JSON.stringify(data, null, 2);
+          show(healthResult, await client.health());
         } catch (error) {
-          healthResult.textContent =
-            "未能连接本地服务，请确认 label-print-server.exe 已启动。\n" + error;
+          show(healthResult, `未能连接本地服务，请确认 label-print-server.exe 已启动。\n${error}`);
         }
       }
 
-      healthButton.addEventListener("click", checkHealth);
+      async function loadOptions() {
+        const [printers, templates] = await Promise.all([client.getPrinters(), client.getTemplates()]);
+        printerSelect.innerHTML = printers.items
+          .map((printer) => `<option value="${printer.name}">${printer.name}</option>`)
+          .join("");
+        templateSelect.innerHTML = templates.items
+          .map((template) => `<option value="${template.id}">${template.name}</option>`)
+          .join("");
+      }
+
+      async function preview() {
+        const response = await client.preview({
+          templateId: templateSelect.value || "asset-50x30",
+          data: readData(),
+          options: { debugGrid: true },
+        });
+        previewImage.src = response.dataUrl;
+        show(printResult, response);
+      }
+
+      async function print() {
+        const response = await client.print({
+          printerName: printerSelect.value,
+          templateId: templateSelect.value || "asset-50x30",
+          copies: 1,
+          data: [readData()],
+          options: { debugGrid: false },
+        });
+        show(printResult, response);
+        if (eventSocket) {
+          eventSocket.close();
+        }
+        eventSocket = client.onJobUpdated(response.jobId, (event) => show(eventResult, event));
+      }
+
+      document.querySelector("#healthButton").addEventListener("click", checkHealth);
+      document
+        .querySelector("#loadButton")
+        .addEventListener("click", () => loadOptions().catch((error) => show(printResult, String(error))));
+      document
+        .querySelector("#previewButton")
+        .addEventListener("click", () => preview().catch((error) => show(printResult, String(error))));
+      document
+        .querySelector("#printButton")
+        .addEventListener("click", () => print().catch((error) => show(printResult, String(error))));
+      checkHealth();
     </script>
   </body>
 </html>

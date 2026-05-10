@@ -56,6 +56,10 @@ pub fn router(state: ApiState) -> Router {
             )),
         )
         .route("/demo", get(embedded_demo::index))
+        .route(
+            "/demo/js/label-print-client.js",
+            get(embedded_demo::client_js),
+        )
         .layer(
             CorsLayer::new()
                 .allow_origin(Any)

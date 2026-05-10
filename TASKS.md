@@ -184,11 +184,11 @@
 
 ## Milestone 16：Demo 与文档
 
-- [ ] `docs/api.md` 完整。
-- [ ] `docs/demo-integration.md` 完整。
-- [ ] `demo/index.html` 完整。
+- [x] `docs/api.md` 完整。
+- [x] `docs/demo-integration.md` 完整。
+- [x] `demo/index.html` 完整。
 - [x] 内置 `/demo` 路由。
-- [ ] JS SDK 示例。
+- [x] JS SDK 示例。
 - [ ] OpenAPI JSON 或简化版接口描述。
 
 提交：`docs: add api documentation and embedded demo`
