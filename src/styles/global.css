@@ -131,12 +131,10 @@ body {
   white-space: nowrap;
 }
 
-.editor-toolbar {
-  margin-bottom: 12px;
-}
-
 .editor-canvas-wrap {
   max-width: 100%;
+  height: min(70vh, 820px);
+  min-height: 420px;
   overflow: auto;
   padding: 12px;
   border: 1px solid #e5e6eb;

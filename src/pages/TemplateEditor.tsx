@@ -52,6 +52,7 @@ import type { LabelTemplate, PrinterCapabilities, PrinterInfo } from '../api/typ
 const { Paragraph, Text } = Typography;
 const defaultCanvasWidthPx = 560;
 const canvasPaddingPx = 24;
+const canvasReservedHeightPx = 24;
 const minComponentSizeMm = 2;
 const defaultColor = '#000000';
 const defaultBackground = '#ffffff';
@@ -100,7 +101,10 @@ export function TemplateEditor() {
   const [printerName, setPrinterName] = useState('');
   const [printerCapabilities, setPrinterCapabilities] = useState<PrinterCapabilities | null>(null);
   const [selectedPaperId, setSelectedPaperId] = useState(defaultPaper.id);
-  const [canvasViewportWidth, setCanvasViewportWidth] = useState(defaultCanvasWidthPx);
+  const [canvasViewport, setCanvasViewport] = useState({
+    width: defaultCanvasWidthPx,
+    height: 640,
+  });
   const [testData, setTestData] = useState(
     JSON.stringify(
       {
@@ -136,15 +140,18 @@ export function TemplateEditor() {
     if (!activeTemplate) {
       return null;
     }
-    const availableWidth = Math.max(240, canvasViewportWidth - canvasPaddingPx);
-    const widthPx = Math.min(defaultCanvasWidthPx, availableWidth);
-    const mmToPx = widthPx / activeTemplate.size.widthMm;
+    const availableWidth = Math.max(240, canvasViewport.width - canvasPaddingPx);
+    const availableHeight = Math.max(260, canvasViewport.height - canvasPaddingPx - canvasReservedHeightPx);
+    const maxWidthScale = availableWidth / activeTemplate.size.widthMm;
+    const maxHeightScale = availableHeight / activeTemplate.size.heightMm;
+    const defaultScale = defaultCanvasWidthPx / activeTemplate.size.widthMm;
+    const mmToPx = Math.max(2, Math.min(defaultScale, maxWidthScale, maxHeightScale));
     return {
-      widthPx,
+      widthPx: activeTemplate.size.widthMm * mmToPx,
       heightPx: activeTemplate.size.heightMm * mmToPx,
       mmToPx,
     };
-  }, [activeTemplate, canvasViewportWidth]);
+  }, [activeTemplate, canvasViewport]);
 
   useEffect(() => {
     void loadTemplates();
@@ -169,13 +176,13 @@ export function TemplateEditor() {
     }
     const element = canvasWrapRef.current;
     const observer = new ResizeObserver((entries) => {
-      const width = entries[0]?.contentRect.width;
-      if (width && Number.isFinite(width)) {
-        setCanvasViewportWidth(width);
+      const rect = entries[0]?.contentRect;
+      if (rect?.width && rect.height && Number.isFinite(rect.width) && Number.isFinite(rect.height)) {
+        setCanvasViewport({ width: rect.width, height: rect.height });
       }
     });
     observer.observe(element);
-    setCanvasViewportWidth(element.clientWidth);
+    setCanvasViewport({ width: element.clientWidth, height: element.clientHeight });
     return () => observer.disconnect();
   }, []);
 
@@ -734,6 +741,18 @@ export function TemplateEditor() {
               <Button icon={selectedComponent?.locked ? <IconUnlock /> : <IconLock />} disabled={!selectedComponent} onClick={toggleSelectedLock}>
                 {selectedComponent?.locked ? '解锁' : '锁定'}
               </Button>
+              <Button icon={<IconArrowUp />} disabled={!selectedComponent} onClick={() => moveLayer('up')}>
+                上移
+              </Button>
+              <Button icon={<IconArrowDown />} disabled={!selectedComponent} onClick={() => moveLayer('down')}>
+                下移
+              </Button>
+              <Button disabled={!selectedComponent} onClick={() => moveLayer('top')}>
+                置顶
+              </Button>
+              <Button disabled={!selectedComponent} onClick={() => moveLayer('bottom')}>
+                置底
+              </Button>
               <Button icon={<IconEye />} loading={loadingPreview} onClick={loadPreview}>
                 预览
               </Button>
@@ -746,20 +765,6 @@ export function TemplateEditor() {
             </Space>
           }
         >
-          <Space wrap className="editor-toolbar">
-            <Button icon={<IconArrowUp />} disabled={!selectedComponent} onClick={() => moveLayer('up')}>
-              上移
-            </Button>
-            <Button icon={<IconArrowDown />} disabled={!selectedComponent} onClick={() => moveLayer('down')}>
-              下移
-            </Button>
-            <Button disabled={!selectedComponent} onClick={() => moveLayer('top')}>
-              置顶
-            </Button>
-            <Button disabled={!selectedComponent} onClick={() => moveLayer('bottom')}>
-              置底
-            </Button>
-          </Space>
           <Spin loading={loadingTemplates}>
             {activeTemplate && canvasMetrics ? (
               <div className="editor-canvas-wrap" ref={canvasWrapRef}>
