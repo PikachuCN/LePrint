@@ -85,6 +85,12 @@ Tauri 在 Windows 上需要 WebView2 Runtime。由于本项目主交付物不是
 
 第一版优先 Evergreen Bootstrapper，不默认携带 Fixed Runtime 目录。
 
+当前实现：
+
+- 启动时先检查 WebView2 Runtime 注册表项和常见安装目录。
+- 检测失败时会写入中文日志，并打开微软 Evergreen Bootstrapper 下载页。
+- 当前版本尚未把 Bootstrapper 字节资源嵌入 exe，后续会升级为内置小安装器后再自动执行。
+
 ## 禁止事项
 
 - 不把 NSIS/MSI 作为最终主交付物。

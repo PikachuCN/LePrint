@@ -42,10 +42,10 @@
 
 ## Milestone 4：WebView2 Runtime 检测
 
-- [ ] 启动最早阶段检测 WebView2。
-- [ ] 缺失时提示并尝试自动安装。
-- [ ] 安装失败给出中文错误。
-- [ ] 日志记录检测结果。
+- [x] 启动最早阶段检测 WebView2。
+- [x] 缺失时提示并打开 Evergreen Bootstrapper 安装引导。
+- [x] 安装失败给出中文错误。
+- [x] 日志记录检测结果。
 
 提交：`feat(runtime): detect and bootstrap webview2 runtime`
 
