@@ -10,7 +10,7 @@ use tower_http::cors::{Any, CorsLayer};
 use crate::{api::job_queue::JobQueue, config::SecurityConfig, security, storage::db::Database};
 
 use super::{
-    calibrations, embedded_demo, health, history, print_jobs, printers, service, templates,
+    calibrations, embedded_demo, health, history, openapi, print_jobs, printers, service, templates,
 };
 
 #[derive(Debug, Clone)]
@@ -24,6 +24,7 @@ pub struct ApiState {
 
 pub fn router(state: ApiState) -> Router {
     Router::new()
+        .route("/api/v1/openapi.json", get(openapi::spec))
         .route("/api/v1/health", get(health::health))
         .route("/api/v1/service/info", get(service::info))
         .route(

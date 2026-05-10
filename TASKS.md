@@ -14,6 +14,7 @@
 - 2026-05-10：新增内存打印任务队列和取消标记；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
 - 2026-05-10：新增历史打印重打 API 和历史页重打入口；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
 - 2026-05-10：新增打印机纸张校准参数 API 和调试页保存入口；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
+- 2026-05-10：新增内置 OpenAPI 3.1 JSON 描述端点 `/api/v1/openapi.json`，并同步 API 与 Demo 接入文档；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
 
 ## Milestone 1：仓库与规范
 
@@ -198,7 +199,7 @@
 - [x] `demo/index.html` 完整。
 - [x] 内置 `/demo` 路由。
 - [x] JS SDK 示例。
-- [ ] OpenAPI JSON 或简化版接口描述。
+- [x] OpenAPI JSON 或简化版接口描述。
 
 提交：`docs: add api documentation and embedded demo`
 

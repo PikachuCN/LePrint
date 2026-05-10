@@ -4,6 +4,7 @@ pub mod embedded_demo;
 pub mod health;
 pub mod history;
 pub mod job_queue;
+pub mod openapi;
 pub mod print_jobs;
 pub mod printers;
 pub mod routes;

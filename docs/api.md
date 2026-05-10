@@ -16,6 +16,7 @@ Authorization: Bearer <token>
 
 `/health`、`/service/info` 和 `/demo` 用于服务发现和接入说明，当前允许无 Token 访问。
 `/service/url-scheme` 系列接口用于本机设置页主动注册或注销 `labelprint://open`，只写入当前用户注册表。
+`/openapi.json` 返回随 exe 内置的 OpenAPI 3.1 接口描述，便于第三方系统或其他 AI 编程工具自动读取接口契约。
 
 ## 统一错误响应
 
@@ -29,6 +30,44 @@ Authorization: Bearer <token>
   }
 }
 ```
+
+## GET /openapi.json
+
+读取内置 OpenAPI 3.1 JSON。该接口描述随单文件 exe 一起发布，不依赖外部文档文件；它覆盖当前已实现的服务、打印机、模板、渲染、打印任务、历史、校准、AI mock 和 WebSocket 事件入口。
+
+请求示例：
+
+```http
+GET /api/v1/openapi.json HTTP/1.1
+Host: 127.0.0.1:17888
+```
+
+响应示例：
+
+```json
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "LabelPrintServer 本地标签打印 API",
+    "version": "0.1.0"
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:17888/api/v1"
+    }
+  ],
+  "paths": {
+    "/health": {},
+    "/print/jobs": {}
+  }
+}
+```
+
+说明：
+
+- 文档中的 schema 会随代码维护，用于快速接入和自动化测试生成。
+- 详细模板组件字段仍以 `docs/template-schema.md` 为准。
+- WebSocket 在 OpenAPI 中以 `/events` 升级入口描述，实际连接地址为 `ws://127.0.0.1:17888/api/v1/events`。
 
 ## GET /health
 

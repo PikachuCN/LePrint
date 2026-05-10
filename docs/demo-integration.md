@@ -8,6 +8,16 @@ http://127.0.0.1:17888/demo
 
 该页面由 exe 内置的本地 API 服务返回，不要求用户在 exe 旁边额外复制 Demo 文件。
 
+## 机器可读接口描述
+
+程序内置 OpenAPI 3.1 JSON，第三方系统和 AI 编程工具可以直接读取：
+
+```text
+http://127.0.0.1:17888/api/v1/openapi.json
+```
+
+该描述覆盖当前已实现的健康检查、服务信息、URL Scheme、打印机、模板、预览、打印任务、历史、校准、AI 模板生成和 WebSocket 事件入口。模板组件的完整设计约束仍以 `docs/template-schema.md` 为准。
+
 ## JS SDK 示例
 
 ```js
