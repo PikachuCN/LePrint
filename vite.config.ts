@@ -11,6 +11,7 @@ export default defineConfig({
   },
   envPrefix: ['VITE_', 'TAURI_'],
   build: {
+    outDir: 'frontend-dist',
     target: 'es2022',
     minify: true,
     sourcemap: false,

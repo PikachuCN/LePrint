@@ -26,6 +26,8 @@ dist/label-print-server.exe
 6. 复制 release exe 到 `dist/label-print-server.exe`。
 7. 生成 SHA256 校验文件。
 
+前端 Vite 构建输出目录为 `frontend-dist/`，Tauri 会把该目录的静态资源编译进 release exe。`dist/` 只保留最终便携 exe 和 SHA256 校验文件，避免重复构建时 Vite 清理目录误删或锁定 exe。
+
 ## 单文件资源原则
 
 最终 exe 必须包含：

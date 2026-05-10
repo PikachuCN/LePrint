@@ -2,6 +2,7 @@
 
 $Root = Resolve-Path (Join-Path $PSScriptRoot "..")
 $Dist = Join-Path $Root "dist"
+$FrontendDist = Join-Path $Root "frontend-dist"
 $ReleaseExe = Join-Path $Root "src-tauri\target\release\label-print-server.exe"
 $PortableExe = Join-Path $Dist "label-print-server.exe"
 $ShaFile = "$PortableExe.sha256"
@@ -11,6 +12,11 @@ Write-Host "开始构建便携式单文件 exe..." -ForegroundColor Cyan
 if (Test-Path $Dist) {
   Write-Host "清理旧产物：$Dist"
   Remove-Item -LiteralPath $Dist -Recurse -Force
+}
+
+if (Test-Path $FrontendDist) {
+  Write-Host "清理前端构建目录：$FrontendDist"
+  Remove-Item -LiteralPath $FrontendDist -Recurse -Force
 }
 
 New-Item -ItemType Directory -Force -Path $Dist | Out-Null
@@ -28,8 +34,7 @@ if (-not (Test-Path $ReleaseExe)) {
   throw "未找到 release exe：$ReleaseExe"
 }
 
-# Vite 构建也使用根目录 dist；最终发布目录必须只保留便携 exe 和校验文件。
-Get-ChildItem -LiteralPath $Dist -Force | Remove-Item -Recurse -Force
+# 最终发布目录只保留便携 exe 和校验文件；前端静态资源由 Tauri 编译进 release exe。
 Copy-Item -LiteralPath $ReleaseExe -Destination $PortableExe -Force
 
 $hash = Get-FileHash -Path $PortableExe -Algorithm SHA256
