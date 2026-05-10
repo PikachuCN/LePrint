@@ -15,7 +15,10 @@ mod webview2_runtime;
 use tracing::info;
 
 pub fn run() {
-    logging::init();
+    let paths = portable::ensure_portable_paths().expect("创建便携模式目录失败");
+    let _log_guard = logging::init(&paths.logs_dir);
+    info!(app_data_dir = %paths.app_data_dir.display(), "便携模式目录已准备完成。");
+    let _config = config::load_or_create(&paths.config_path).expect("读取或创建配置文件失败");
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {

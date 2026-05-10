@@ -53,6 +53,7 @@ http://127.0.0.1:17888/demo
 
 ```text
 %APPDATA%/LabelPrintServer/
+%APPDATA%/LabelPrintServer/config.json
 %APPDATA%/LabelPrintServer/logs/
 %APPDATA%/LabelPrintServer/data/label_print.db
 %APPDATA%/LabelPrintServer/certs/
@@ -60,6 +61,15 @@ http://127.0.0.1:17888/demo
 ```
 
 不得默认写入 `Program Files`。
+
+当前初始化版本启动时会自动创建：
+
+- `%APPDATA%/LabelPrintServer/logs/`
+- `%APPDATA%/LabelPrintServer/data/`
+- `%APPDATA%/LabelPrintServer/certs/`
+- `%TEMP%/LabelPrintServer/`
+
+如果 `%APPDATA%/LabelPrintServer/config.json` 不存在，程序会写入默认配置。默认配置只监听 `127.0.0.1`，局域网访问保持关闭。
 
 ## WebView2 Runtime
 

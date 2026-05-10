@@ -63,12 +63,12 @@
 
 ## Milestone 6：配置、存储、日志
 
-- [ ] 便携模式路径管理。
-- [ ] 配置文件读写。
+- [x] 便携模式路径管理。
+- [x] 配置文件读写。
 - [ ] SQLite 初始化。
 - [ ] migrations。
-- [ ] tracing 日志。
-- [ ] 日志路径写入用户数据目录。
+- [x] tracing 日志。
+- [x] 日志路径写入用户数据目录。
 
 提交：`feat(storage): add portable config database and logging`
 

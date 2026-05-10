@@ -1,19 +1,110 @@
+use std::{fs, io, path::Path};
+
 use serde::{Deserialize, Serialize};
 
-// 配置读写会在便携存储里程碑接入，当前先固定默认端口和字段命名。
-#[allow(dead_code)]
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ServerConfig {
-    pub http_host: String,
-    pub http_port: u16,
+pub struct AppConfig {
+    pub http: HttpConfig,
+    pub https: HttpsConfig,
+    pub ws: ProtocolSwitch,
+    pub wss: ProtocolSwitch,
+    pub security: SecurityConfig,
 }
 
-impl Default for ServerConfig {
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpConfig {
+    pub enabled: bool,
+    pub host: String,
+    pub port: u16,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpsConfig {
+    pub enabled: bool,
+    pub host: String,
+    pub port: u16,
+    pub cert_path: String,
+    pub key_path: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProtocolSwitch {
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SecurityConfig {
+    pub token: String,
+    pub allow_origins: Vec<String>,
+    pub allow_lan: bool,
+}
+
+impl Default for AppConfig {
     fn default() -> Self {
         Self {
-            http_host: "127.0.0.1".to_string(),
-            http_port: 17888,
+            http: HttpConfig {
+                enabled: true,
+                host: "127.0.0.1".to_string(),
+                port: 17888,
+            },
+            https: HttpsConfig {
+                enabled: false,
+                host: "127.0.0.1".to_string(),
+                port: 17889,
+                cert_path: String::new(),
+                key_path: String::new(),
+            },
+            ws: ProtocolSwitch { enabled: true },
+            wss: ProtocolSwitch { enabled: false },
+            security: SecurityConfig {
+                token: String::new(),
+                allow_origins: vec![
+                    "http://localhost".to_string(),
+                    "http://127.0.0.1".to_string(),
+                ],
+                allow_lan: false,
+            },
         }
+    }
+}
+
+pub fn load_or_create(path: &Path) -> io::Result<AppConfig> {
+    if path.exists() {
+        let content = fs::read_to_string(path)?;
+        let config = serde_json::from_str(&content).map_err(io::Error::other)?;
+        return Ok(config);
+    }
+
+    let config = AppConfig::default();
+    save(path, &config)?;
+    Ok(config)
+}
+
+pub fn save(path: &Path, config: &AppConfig) -> io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+
+    let content = serde_json::to_string_pretty(config).map_err(io::Error::other)?;
+    fs::write(path, content)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_config_uses_localhost_only() {
+        let config = AppConfig::default();
+
+        assert_eq!(config.http.host, "127.0.0.1");
+        assert_eq!(config.http.port, 17888);
+        assert!(!config.security.allow_lan);
+        assert!(config.security.token.is_empty());
     }
 }
