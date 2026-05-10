@@ -33,18 +33,23 @@ Template/Data → HTML → WebView2 隐藏渲染 → Bitmap 位图 → 旋转/�
 当前版本已实现第一版 GDI 位图打印：
 
 1. `POST /print/jobs` 写入内存任务队列并立即返回 `queued`。
-2. 后台 worker 根据打印机名调用 `CreateDCW`。
-3. 使用 `StartDocW` 创建打印文档。
-4. 对每份副本调用 `StartPage`。
-5. 将 RGBA 位图转换为 BGRA DIB。
-6. 使用 `StretchDIBits` 绘制到打印 DC。
-7. 调用 `EndPage` 和 `EndDoc` 完成任务。
-8. 通过 WebSocket 推送 `queued`、`rendering`、`spooling`、`printing`、`completed`、`failed` 或 `cancelled`。
+2. 后台 worker 进入 `rendering` 状态。
+3. 渲染阶段通过全局 `RenderLimiter` 限流，默认同一时间只允许一个标签执行 HTML 构建、位图渲染和 BitmapOps。
+4. 渲染完成后释放限流许可，随后进入 `spooling` 并根据打印机名调用 `CreateDCW`。
+5. 使用 `StartDocW` 创建打印文档。
+6. 对每份副本调用 `StartPage`。
+7. 将 RGBA 位图转换为 BGRA DIB。
+8. 使用 `StretchDIBits` 绘制到打印 DC。
+9. 调用 `EndPage` 和 `EndDoc` 完成任务。
+10. 通过 WebSocket 推送 `queued`、`rendering`、`spooling`、`printing`、`completed`、`failed` 或 `cancelled`。
+
+渲染限流只覆盖 HTML/位图阶段，不覆盖 GDI 提交阶段。这样后续切换为隐藏 WebView2 捕获时，可以避免多个隐藏 WebView 同时抢占资源；已经生成位图的任务仍可以继续交给 Windows spooler。
 
 当前限制：
 
 - 暂未设置自定义纸张 `DEVMODE`。
 - 队列进度按每张标签的渲染和提交情况估算，不代表驱动真实百分比。
+- 当前渲染并发数先固定为 1，后续可在配置页开放为高级参数。
 - 已经提交给 Windows spooler 的单页 GDI 任务仍不能保证立刻取消。
 - HTML 模板打印仍等待隐藏 WebView2 捕获里程碑补齐真实渲染。
 

@@ -15,6 +15,7 @@
 - 2026-05-10：新增历史打印重打 API 和历史页重打入口；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
 - 2026-05-10：新增打印机纸张校准参数 API 和调试页保存入口；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
 - 2026-05-10：新增内置 OpenAPI 3.1 JSON 描述端点 `/api/v1/openapi.json`，并同步 API 与 Demo 接入文档；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
+- 2026-05-10：新增打印任务渲染阶段全局限流，默认同一时间只允许一个标签进入 HTML/位图渲染；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
 
 ## Milestone 1：仓库与规范
 
@@ -159,7 +160,7 @@
 
 - [x] 批量数据打印。
 - [x] 打印任务队列。
-- [ ] 渲染限流。
+- [x] 渲染限流。
 - [x] WebSocket 推送进度。
 - [x] 历史记录。
 - [x] 重打。

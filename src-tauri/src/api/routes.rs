@@ -7,7 +7,12 @@ use std::path::PathBuf;
 
 use tower_http::cors::{Any, CorsLayer};
 
-use crate::{api::job_queue::JobQueue, config::SecurityConfig, security, storage::db::Database};
+use crate::{
+    api::{job_queue::JobQueue, render_limiter::RenderLimiter},
+    config::SecurityConfig,
+    security,
+    storage::db::Database,
+};
 
 use super::{
     calibrations, embedded_demo, health, history, openapi, print_jobs, printers, service, templates,
@@ -20,6 +25,7 @@ pub struct ApiState {
     pub events: super::websocket::EventSender,
     pub temp_dir: PathBuf,
     pub job_queue: JobQueue,
+    pub render_limiter: RenderLimiter,
 }
 
 pub fn router(state: ApiState) -> Router {

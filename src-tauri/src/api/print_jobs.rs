@@ -198,10 +198,12 @@ fn run_print_job(
         }
 
         let print_result = (|| {
+            let render_permit = state.render_limiter.acquire();
             let _html =
                 html_builder::build_label_html(&template, data, request.options.debug_grid)?;
             let bitmap = render_preview_bitmap(&template, data, false)?;
             let bitmap = transform_bitmap(&bitmap, &bitmap_options(&request.options))?;
+            drop(render_permit);
             rendered_items += 1;
             update_job(
                 &state,

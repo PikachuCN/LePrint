@@ -26,6 +26,7 @@ pub fn run() {
     database.initialize().expect("初始化 SQLite 数据库失败");
     let events = api::websocket::channel();
     let job_queue = api::job_queue::JobQueue::default();
+    let render_limiter = api::render_limiter::RenderLimiter::default();
     if let Err(error) = webview2_runtime::ensure_webview2_runtime() {
         tracing::error!(%error, "WebView2 Runtime 检测失败。");
         panic!("{error}");
@@ -44,6 +45,7 @@ pub fn run() {
                 events: events.clone(),
                 temp_dir: paths.temp_dir.clone(),
                 job_queue: job_queue.clone(),
+                render_limiter: render_limiter.clone(),
             });
             tray::create_tray(app.handle())?;
             Ok(())

@@ -7,6 +7,7 @@ pub mod job_queue;
 pub mod openapi;
 pub mod print_jobs;
 pub mod printers;
+pub mod render_limiter;
 pub mod routes;
 pub mod service;
 pub mod templates;
