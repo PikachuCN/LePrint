@@ -1,1 +1,259 @@
-// HtmlBuilder 会把结构化模板和 HTML 模板统一转换为最终打印 HTML。
+use qrcodegen::{QrCode, QrCodeEcc};
+use serde_json::Value;
+
+use crate::template::{
+    schema::{BorderStyle, ComponentBase, LabelComponent, LabelTemplate, TemplateMode},
+    variable,
+};
+
+pub fn build_label_html(
+    template: &LabelTemplate,
+    data: &Value,
+    debug_grid: bool,
+) -> Result<String, String> {
+    match template.mode {
+        TemplateMode::Structured => build_structured_html(template, data, debug_grid),
+        TemplateMode::Html => build_custom_html(template, data),
+    }
+}
+
+fn build_structured_html(
+    template: &LabelTemplate,
+    data: &Value,
+    debug_grid: bool,
+) -> Result<String, String> {
+    let mut html = String::new();
+    html.push_str("<!doctype html><html><head><meta charset=\"utf-8\" />");
+    html.push_str("<style>");
+    html.push_str(css_reset());
+    html.push_str(&format!(
+        ".label-page{{position:relative;overflow:hidden;background:#fff;width:{}mm;height:{}mm;}}",
+        template.size.width_mm, template.size.height_mm
+    ));
+    if debug_grid {
+        html.push_str(".label-page{background-image:linear-gradient(to right,rgba(22,93,255,.18) 1px,transparent 1px),linear-gradient(to bottom,rgba(22,93,255,.18) 1px,transparent 1px),linear-gradient(to right,rgba(29,33,41,.24) 1px,transparent 1px),linear-gradient(to bottom,rgba(29,33,41,.24) 1px,transparent 1px);background-size:1mm 1mm,1mm 1mm,5mm 5mm,5mm 5mm;}");
+    }
+    html.push_str("</style></head><body>");
+    html.push_str("<div class=\"label-page\">");
+
+    for component in &template.components {
+        html.push_str(&component_html(component, data)?);
+    }
+
+    html.push_str("</div><script>window.__LABEL_READY__=true;</script></body></html>");
+    Ok(html)
+}
+
+fn build_custom_html(template: &LabelTemplate, data: &Value) -> Result<String, String> {
+    let html = template
+        .html
+        .as_ref()
+        .ok_or_else(|| "HTML 模板缺少 html 内容".to_string())?;
+    let content = variable::interpolate_text(&html.content, data);
+    let css = html
+        .css
+        .as_deref()
+        .map(|css| variable::interpolate_text(css, data))
+        .unwrap_or_default();
+
+    Ok(format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\" /><style>{}{}</style></head><body>{}<script>window.__LABEL_READY__=true;</script></body></html>",
+        css_reset(),
+        sanitize_html_css(&css),
+        sanitize_html_css(&content)
+    ))
+}
+
+fn component_html(component: &LabelComponent, data: &Value) -> Result<String, String> {
+    match component {
+        LabelComponent::Text(component) => {
+            let text = component
+                .binding
+                .as_deref()
+                .and_then(|binding| variable::resolve_binding(data, binding))
+                .or_else(|| component.text.clone())
+                .unwrap_or_default();
+            let mut style = base_style(&component.base);
+            if let Some(font_size) = component.style.font_size_pt {
+                style.push_str(&format!("font-size:{font_size}pt;"));
+            }
+            if component.style.bold.unwrap_or(false) {
+                style.push_str("font-weight:700;");
+            }
+            if component.style.italic.unwrap_or(false) {
+                style.push_str("font-style:italic;");
+            }
+            if component.style.multiline.unwrap_or(false) {
+                style.push_str("white-space:pre-wrap;");
+            } else {
+                style.push_str("white-space:nowrap;");
+            }
+            if component.style.reverse.unwrap_or(false) {
+                style.push_str("background:#000;color:#fff;");
+            } else {
+                if let Some(color) = &component.style.color {
+                    style.push_str(&format!("color:{};", sanitize_css_value(color)));
+                }
+                if let Some(background) = &component.style.background {
+                    style.push_str(&format!("background:{};", sanitize_css_value(background)));
+                }
+            }
+            if let Some(border) = &component.style.border {
+                style.push_str(&border_style(border));
+            }
+            if let Some(align) = &component.style.align {
+                style.push_str(&format!("text-align:{};", sanitize_css_value(align)));
+            }
+
+            Ok(format!(
+                "<div class=\"cmp text\" data-cmp-id=\"{}\" style=\"{}\">{}</div>",
+                escape_html(&component.base.id),
+                style,
+                escape_html(&text)
+            ))
+        }
+        LabelComponent::Qrcode(component) => {
+            let value = component
+                .binding
+                .as_deref()
+                .and_then(|binding| variable::resolve_binding(data, binding))
+                .or_else(|| component.value.clone())
+                .unwrap_or_default();
+            let mut style = base_style(&component.base);
+            style.push_str("display:flex;align-items:center;justify-content:center;");
+            let svg = qrcode_svg(&value, component.error_correction.as_deref())?;
+            Ok(format!(
+                "<div class=\"cmp qrcode\" data-cmp-id=\"{}\" data-qr-value=\"{}\" style=\"{}\">{}</div>",
+                escape_html(&component.base.id),
+                escape_html(&value),
+                style,
+                svg
+            ))
+        }
+        LabelComponent::Rect(component) => {
+            let mut style = base_style(&component.base);
+            if let Some(background) = &component.style.background {
+                style.push_str(&format!("background:{};", sanitize_css_value(background)));
+            }
+            if let Some(border) = &component.style.border {
+                style.push_str(&border_style(border));
+            }
+            Ok(format!(
+                "<div class=\"cmp rect\" data-cmp-id=\"{}\" style=\"{}\"></div>",
+                escape_html(&component.base.id),
+                style
+            ))
+        }
+    }
+}
+
+fn base_style(base: &ComponentBase) -> String {
+    let mut style = format!(
+        "position:absolute;box-sizing:border-box;left:{}mm;top:{}mm;width:{}mm;height:{}mm;overflow:hidden;",
+        base.x_mm, base.y_mm, base.width_mm, base.height_mm
+    );
+    if let Some(z_index) = base.z_index {
+        style.push_str(&format!("z-index:{z_index};"));
+    }
+    if let Some(rotate) = base.rotate {
+        style.push_str(&format!(
+            "transform:rotate({rotate}deg);transform-origin:center;"
+        ));
+    }
+    if base.visible == Some(false) {
+        style.push_str("display:none;");
+    }
+    style
+}
+
+fn border_style(border: &BorderStyle) -> String {
+    format!(
+        "border:{}px {} {};",
+        border.width_px,
+        sanitize_css_value(border.style.as_deref().unwrap_or("solid")),
+        sanitize_css_value(&border.color)
+    )
+}
+
+fn css_reset() -> &'static str {
+    "*{box-sizing:border-box;}html,body{margin:0;padding:0;background:#fff;}body{font-family:\"Microsoft YaHei\",Arial,sans-serif;color:#000;}img,svg{max-width:100%;max-height:100%;}"
+}
+
+fn qrcode_svg(value: &str, error_correction: Option<&str>) -> Result<String, String> {
+    let ecc = match error_correction.unwrap_or("M") {
+        "L" => QrCodeEcc::Low,
+        "Q" => QrCodeEcc::Quartile,
+        "H" => QrCodeEcc::High,
+        _ => QrCodeEcc::Medium,
+    };
+    let code = QrCode::encode_text(value, ecc).map_err(|_| "生成二维码 SVG 失败".to_string())?;
+    let size = code.size();
+    let mut svg = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {size} {size}\" width=\"100%\" height=\"100%\" shape-rendering=\"crispEdges\"><rect width=\"{size}\" height=\"{size}\" fill=\"#fff\"/>"
+    );
+    for y in 0..size {
+        for x in 0..size {
+            if code.get_module(x, y) {
+                svg.push_str(&format!(
+                    "<rect x=\"{x}\" y=\"{y}\" width=\"1\" height=\"1\" fill=\"#000\"/>"
+                ));
+            }
+        }
+    }
+    svg.push_str("</svg>");
+    Ok(svg)
+}
+
+pub fn escape_html(input: &str) -> String {
+    input
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+
+fn sanitize_css_value(value: &str) -> String {
+    value
+        .chars()
+        .filter(|ch| {
+            ch.is_ascii_alphanumeric()
+                || matches!(ch, '#' | '-' | '_' | ',' | '.' | '%' | '(' | ')' | ' ')
+        })
+        .collect()
+}
+
+fn sanitize_html_css(value: &str) -> String {
+    value
+        .replace("<script", "&lt;script")
+        .replace("</script", "&lt;/script")
+        .replace("javascript:", "")
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use crate::template::defaults;
+
+    use super::*;
+
+    #[test]
+    fn builds_structured_html_with_bound_value() {
+        let template = defaults::asset_50x30_template();
+        let html = build_label_html(
+            &template,
+            &json!({
+                "assetCode": "FA-2026-0001",
+                "assetName": "ThinkPad X1",
+                "department": "IT"
+            }),
+            true,
+        )
+        .expect("构建 HTML 失败");
+
+        assert!(html.contains("ThinkPad X1"));
+        assert!(html.contains("data-qr-value=\"FA-2026-0001\""));
+        assert!(html.contains("background-size:1mm 1mm"));
+    }
+}

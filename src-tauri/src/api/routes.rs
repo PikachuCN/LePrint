@@ -1,4 +1,8 @@
-use axum::{middleware, routing::get, Router};
+use axum::{
+    middleware,
+    routing::{get, post},
+    Router,
+};
 use tower_http::cors::{Any, CorsLayer};
 
 use crate::{config::SecurityConfig, security, storage::db::Database};
@@ -24,6 +28,7 @@ pub fn router(state: ApiState) -> Router {
             "/api/v1/templates",
             get(templates::list).post(templates::create),
         )
+        .route("/api/v1/templates/preview", post(templates::preview))
         .route(
             "/api/v1/templates/{templateId}",
             get(templates::get)

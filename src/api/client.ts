@@ -1,4 +1,11 @@
-import type { HealthResponse, LabelTemplate, PrinterListResponse, TemplateListResponse } from './types';
+import type {
+  HealthResponse,
+  LabelTemplate,
+  PrinterListResponse,
+  TemplateListResponse,
+  TemplatePreviewRequest,
+  TemplatePreviewResponse,
+} from './types';
 
 const baseUrl = 'http://127.0.0.1:17888/api/v1';
 
@@ -36,4 +43,18 @@ export async function saveTemplate(template: LabelTemplate): Promise<LabelTempla
     throw new Error(`保存模板失败：${response.status}`);
   }
   return response.json() as Promise<LabelTemplate>;
+}
+
+export async function previewTemplate(
+  request: TemplatePreviewRequest,
+): Promise<TemplatePreviewResponse> {
+  const response = await fetch(`${baseUrl}/templates/preview`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+  if (!response.ok) {
+    throw new Error(`预览模板失败：${response.status}`);
+  }
+  return response.json() as Promise<TemplatePreviewResponse>;
 }

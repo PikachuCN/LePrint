@@ -97,13 +97,13 @@
 
 ## Milestone 9：HTML 渲染与预览
 
-- [ ] 结构化模板转 HTML。
-- [ ] HTML 模板变量合并。
-- [ ] 二维码。
+- [x] 结构化模板转 HTML。
+- [x] HTML 模板变量合并。
+- [x] 二维码。
 - [ ] 条形码。
 - [ ] 自动缩放字体。
-- [ ] 文本样式、边框、底纹。
-- [ ] 预览 API 返回 PNG dataUrl。
+- [x] 文本样式、边框、底纹。
+- [x] 预览 API 返回 PNG dataUrl。
 
 提交：`feat(render): add html template preview renderer`
 

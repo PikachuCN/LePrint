@@ -110,7 +110,6 @@ Host: 127.0.0.1:17888
 后续将补充：
 
 - `POST /printers/{printerName}/papers/custom`
-- `POST /templates/preview`
 - `POST /print/jobs`
 - `GET /print/jobs/{jobId}`
 - `DELETE /print/jobs/{jobId}`
@@ -357,6 +356,52 @@ Host: 127.0.0.1:17888
 ```http
 HTTP/1.1 204 No Content
 ```
+
+## POST /templates/preview
+
+生成模板预览 PNG。当前版本已经复用模板解析、变量绑定和毫米换算逻辑，并在 Rust 侧生成 PNG dataUrl；后续 WebView2 位图捕获里程碑会把 HTML 到位图的内部实现切换为隐藏 WebView2。
+
+请求示例：
+
+```http
+POST /api/v1/templates/preview HTTP/1.1
+Host: 127.0.0.1:17888
+Content-Type: application/json
+```
+
+```json
+{
+  "templateId": "asset-50x30",
+  "data": {
+    "assetCode": "FA-2026-0001",
+    "assetName": "ThinkPad X1",
+    "department": "IT 部门"
+  },
+  "options": {
+    "debugGrid": true
+  }
+}
+```
+
+响应示例：
+
+```json
+{
+  "imageFormat": "png",
+  "widthPx": 400,
+  "heightPx": 240,
+  "dataUrl": "data:image/png;base64,..."
+}
+```
+
+字段说明：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `imageFormat` | string | 当前固定为 `png` |
+| `widthPx` | number | 按模板宽度和 DPI 换算的像素宽度 |
+| `heightPx` | number | 按模板高度和 DPI 换算的像素高度 |
+| `dataUrl` | string | 可直接赋给 `<img src>` 的 PNG dataUrl |
 
 ## 错误码初稿
 

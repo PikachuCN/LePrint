@@ -1,1 +1,618 @@
-// WebView2 隐藏渲染和 PNG 捕获会在渲染里程碑实现。
+use std::{ffi::c_void, mem, ptr};
+
+use qrcodegen::{QrCode, QrCodeEcc};
+use serde_json::Value;
+use windows_sys::Win32::{
+    Foundation::{HWND, RECT},
+    Graphics::Gdi::{
+        BitBlt, CreateCompatibleDC, CreateDIBSection, CreateFontW, CreatePen, CreateSolidBrush,
+        DeleteDC, DeleteObject, DrawTextW, FillRect, GetDC, GetDIBits, GetStockObject, LineTo,
+        MoveToEx, Rectangle, ReleaseDC, SelectObject, SetBkMode, SetTextColor, BITMAPINFO,
+        BITMAPINFOHEADER, BI_RGB, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET,
+        DEFAULT_PITCH, DIB_RGB_COLORS, DT_CALCRECT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_RIGHT,
+        DT_SINGLELINE, DT_VCENTER, FW_BOLD, FW_NORMAL, NULL_BRUSH, OUT_DEFAULT_PRECIS, PS_SOLID,
+        TRANSPARENT, WHITENESS,
+    },
+};
+
+use crate::{
+    render::bitmap_ops::{mm_to_px, Bitmap},
+    template::{
+        schema::{BorderStyle, ComponentBase, LabelComponent, LabelTemplate, TemplateMode},
+        variable,
+    },
+};
+
+pub fn render_preview_bitmap(
+    template: &LabelTemplate,
+    data: &Value,
+    debug_grid: bool,
+) -> Result<Bitmap, String> {
+    if !matches!(template.mode, TemplateMode::Structured) {
+        return render_html_placeholder_bitmap(template);
+    }
+
+    let width_px = mm_to_px(template.size.width_mm, template.size.dpi);
+    let height_px = mm_to_px(template.size.height_mm, template.size.dpi);
+
+    let canvas = GdiCanvas::new(width_px, height_px, template.size.dpi)?;
+    canvas.clear_white()?;
+    if debug_grid {
+        canvas.draw_debug_grid(template.size.width_mm, template.size.height_mm)?;
+    }
+
+    for component in &template.components {
+        canvas.draw_component(component, data)?;
+    }
+
+    canvas.finish()
+}
+
+fn render_html_placeholder_bitmap(template: &LabelTemplate) -> Result<Bitmap, String> {
+    let width_px = mm_to_px(template.size.width_mm, template.size.dpi);
+    let height_px = mm_to_px(template.size.height_mm, template.size.dpi);
+    let canvas = GdiCanvas::new(width_px, height_px, template.size.dpi)?;
+    canvas.clear_white()?;
+    canvas.draw_text_box(
+        &ComponentBase {
+            id: "html-placeholder".to_string(),
+            x_mm: 2.0,
+            y_mm: 2.0,
+            width_mm: template.size.width_mm - 4.0,
+            height_mm: template.size.height_mm - 4.0,
+            name: None,
+            rotate: None,
+            visible: None,
+            z_index: None,
+        },
+        "HTML 模板预览将在 WebView2 捕获里程碑接入",
+        9.0,
+        false,
+        false,
+        false,
+        None,
+        None,
+        Some("center"),
+        Some("middle"),
+    )?;
+    canvas.finish()
+}
+
+struct GdiCanvas {
+    screen_dc: *mut c_void,
+    memory_dc: *mut c_void,
+    bitmap: *mut c_void,
+    old_bitmap: *mut c_void,
+    width_px: u32,
+    height_px: u32,
+    dpi: u32,
+}
+
+impl GdiCanvas {
+    fn new(width_px: u32, height_px: u32, dpi: u32) -> Result<Self, String> {
+        let screen_dc = unsafe { GetDC(HWND::default()) };
+        if screen_dc.is_null() {
+            return Err("创建屏幕 DC 失败".to_string());
+        }
+
+        let memory_dc = unsafe { CreateCompatibleDC(screen_dc) };
+        if memory_dc.is_null() {
+            unsafe {
+                ReleaseDC(HWND::default(), screen_dc);
+            }
+            return Err("创建内存 DC 失败".to_string());
+        }
+
+        let mut bits: *mut c_void = ptr::null_mut();
+        let bitmap_info = bitmap_info(width_px, height_px);
+        let bitmap = unsafe {
+            CreateDIBSection(
+                memory_dc,
+                &bitmap_info,
+                DIB_RGB_COLORS,
+                &mut bits,
+                ptr::null_mut(),
+                0,
+            )
+        };
+
+        if bitmap.is_null() {
+            unsafe {
+                DeleteDC(memory_dc);
+                ReleaseDC(HWND::default(), screen_dc);
+            }
+            return Err("创建 DIB 位图失败".to_string());
+        }
+
+        let old_bitmap = unsafe { SelectObject(memory_dc, bitmap) };
+
+        Ok(Self {
+            screen_dc,
+            memory_dc,
+            bitmap,
+            old_bitmap,
+            width_px,
+            height_px,
+            dpi,
+        })
+    }
+
+    fn clear_white(&self) -> Result<(), String> {
+        let ok = unsafe {
+            BitBlt(
+                self.memory_dc,
+                0,
+                0,
+                self.width_px as i32,
+                self.height_px as i32,
+                ptr::null_mut(),
+                0,
+                0,
+                WHITENESS,
+            )
+        };
+        if ok == 0 {
+            return Err("填充白色背景失败".to_string());
+        }
+        Ok(())
+    }
+
+    fn draw_debug_grid(&self, width_mm: f64, height_mm: f64) -> Result<(), String> {
+        let one_mm = mm_to_px(1.0, self.dpi).max(1) as i32;
+        let five_mm = mm_to_px(5.0, self.dpi).max(1) as i32;
+        let grid_color = rgb(220, 229, 255);
+        let major_color = rgb(178, 191, 230);
+
+        for x in (0..=mm_to_px(width_mm, self.dpi) as i32).step_by(one_mm as usize) {
+            self.draw_line(x, 0, x, self.height_px as i32, grid_color, 1)?;
+        }
+        for y in (0..=mm_to_px(height_mm, self.dpi) as i32).step_by(one_mm as usize) {
+            self.draw_line(0, y, self.width_px as i32, y, grid_color, 1)?;
+        }
+        for x in (0..=mm_to_px(width_mm, self.dpi) as i32).step_by(five_mm as usize) {
+            self.draw_line(x, 0, x, self.height_px as i32, major_color, 1)?;
+        }
+        for y in (0..=mm_to_px(height_mm, self.dpi) as i32).step_by(five_mm as usize) {
+            self.draw_line(0, y, self.width_px as i32, y, major_color, 1)?;
+        }
+
+        Ok(())
+    }
+
+    fn draw_component(&self, component: &LabelComponent, data: &Value) -> Result<(), String> {
+        match component {
+            LabelComponent::Text(component) => {
+                if component.base.visible == Some(false) {
+                    return Ok(());
+                }
+                let text = component
+                    .binding
+                    .as_deref()
+                    .and_then(|binding| variable::resolve_binding(data, binding))
+                    .or_else(|| component.text.clone())
+                    .unwrap_or_default();
+                self.draw_text_box(
+                    &component.base,
+                    &text,
+                    component.style.font_size_pt.unwrap_or(9.0),
+                    component.style.bold.unwrap_or(false),
+                    component.style.italic.unwrap_or(false),
+                    component.style.reverse.unwrap_or(false),
+                    component.style.background.as_deref(),
+                    component.style.border.as_ref(),
+                    component.style.align.as_deref(),
+                    component.style.vertical_align.as_deref(),
+                )
+            }
+            LabelComponent::Qrcode(component) => {
+                if component.base.visible == Some(false) {
+                    return Ok(());
+                }
+                let value = component
+                    .binding
+                    .as_deref()
+                    .and_then(|binding| variable::resolve_binding(data, binding))
+                    .or_else(|| component.value.clone())
+                    .unwrap_or_default();
+                self.draw_qrcode(
+                    &component.base,
+                    &value,
+                    component.error_correction.as_deref(),
+                )
+            }
+            LabelComponent::Rect(component) => {
+                if component.base.visible == Some(false) {
+                    return Ok(());
+                }
+                self.draw_rect_component(
+                    &component.base,
+                    component.style.background.as_deref(),
+                    component.style.border.as_ref(),
+                )
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_text_box(
+        &self,
+        base: &ComponentBase,
+        text: &str,
+        font_size_pt: f64,
+        bold: bool,
+        italic: bool,
+        reverse: bool,
+        background: Option<&str>,
+        border: Option<&BorderStyle>,
+        align: Option<&str>,
+        vertical_align: Option<&str>,
+    ) -> Result<(), String> {
+        let rect = self.base_rect(base);
+        let background_color = if reverse {
+            Some(rgb(0, 0, 0))
+        } else {
+            background.and_then(parse_color)
+        };
+        if let Some(color) = background_color {
+            self.fill_rect(rect, color)?;
+        }
+
+        if let Some(border) = border {
+            self.stroke_rect(
+                rect,
+                parse_color(&border.color).unwrap_or_else(|| rgb(0, 0, 0)),
+                border.width_px,
+            )?;
+        }
+
+        let font = create_font(font_size_pt, self.dpi, bold, italic)?;
+        let old_font = unsafe { SelectObject(self.memory_dc, font) };
+        unsafe {
+            SetBkMode(self.memory_dc, TRANSPARENT as i32);
+            SetTextColor(
+                self.memory_dc,
+                if reverse {
+                    rgb(255, 255, 255)
+                } else {
+                    rgb(0, 0, 0)
+                },
+            );
+        }
+
+        let mut text_rect = inset_rect(rect, 2);
+        if vertical_align == Some("middle") || vertical_align == Some("bottom") {
+            let mut measure_rect = text_rect;
+            let mut text_utf16 = to_wide(text);
+            let format = draw_text_flags(align, false) | DT_CALCRECT;
+            unsafe {
+                DrawTextW(
+                    self.memory_dc,
+                    text_utf16.as_mut_ptr(),
+                    (text_utf16.len().saturating_sub(1)) as i32,
+                    &mut measure_rect,
+                    format,
+                );
+            }
+            let text_height = measure_rect.bottom - measure_rect.top;
+            if vertical_align == Some("middle") {
+                let top =
+                    text_rect.top + ((text_rect.bottom - text_rect.top - text_height) / 2).max(0);
+                text_rect.top = top;
+            } else {
+                text_rect.top = (text_rect.bottom - text_height).max(text_rect.top);
+            }
+        }
+
+        let mut text_utf16 = to_wide(text);
+        let draw_result = unsafe {
+            DrawTextW(
+                self.memory_dc,
+                text_utf16.as_mut_ptr(),
+                (text_utf16.len().saturating_sub(1)) as i32,
+                &mut text_rect,
+                draw_text_flags(align, true),
+            )
+        };
+
+        unsafe {
+            SelectObject(self.memory_dc, old_font);
+            DeleteObject(font);
+        }
+
+        if draw_result == 0 {
+            return Err(format!("绘制文本组件失败：{}", base.id));
+        }
+
+        Ok(())
+    }
+
+    fn draw_rect_component(
+        &self,
+        base: &ComponentBase,
+        background: Option<&str>,
+        border: Option<&BorderStyle>,
+    ) -> Result<(), String> {
+        let rect = self.base_rect(base);
+        if let Some(color) = background.and_then(parse_color) {
+            self.fill_rect(rect, color)?;
+        }
+        if let Some(border) = border {
+            self.stroke_rect(
+                rect,
+                parse_color(&border.color).unwrap_or_else(|| rgb(0, 0, 0)),
+                border.width_px,
+            )?;
+        }
+        Ok(())
+    }
+
+    fn draw_qrcode(
+        &self,
+        base: &ComponentBase,
+        value: &str,
+        error_correction: Option<&str>,
+    ) -> Result<(), String> {
+        let ecc = match error_correction.unwrap_or("M") {
+            "L" => QrCodeEcc::Low,
+            "Q" => QrCodeEcc::Quartile,
+            "H" => QrCodeEcc::High,
+            _ => QrCodeEcc::Medium,
+        };
+        let code =
+            QrCode::encode_text(value, ecc).map_err(|_| format!("生成二维码失败：{}", base.id))?;
+        let rect = self.base_rect(base);
+        let size = code.size();
+        let width = (rect.right - rect.left).min(rect.bottom - rect.top).max(1);
+        let scale = (width / size).max(1);
+        let qr_width = size * scale;
+        let start_x = rect.left + ((rect.right - rect.left - qr_width) / 2).max(0);
+        let start_y = rect.top + ((rect.bottom - rect.top - qr_width) / 2).max(0);
+
+        self.fill_rect(rect, rgb(255, 255, 255))?;
+        for y in 0..size {
+            for x in 0..size {
+                if code.get_module(x, y) {
+                    self.fill_rect(
+                        RECT {
+                            left: start_x + x * scale,
+                            top: start_y + y * scale,
+                            right: start_x + (x + 1) * scale,
+                            bottom: start_y + (y + 1) * scale,
+                        },
+                        rgb(0, 0, 0),
+                    )?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn fill_rect(&self, rect: RECT, color: u32) -> Result<(), String> {
+        let brush = unsafe { CreateSolidBrush(color) };
+        if brush.is_null() {
+            return Err("创建画刷失败".to_string());
+        }
+        let ok = unsafe { FillRect(self.memory_dc, &rect, brush) };
+        unsafe {
+            DeleteObject(brush);
+        }
+        if ok == 0 {
+            return Err("填充矩形失败".to_string());
+        }
+        Ok(())
+    }
+
+    fn stroke_rect(&self, rect: RECT, color: u32, width_px: u32) -> Result<(), String> {
+        let pen = unsafe { CreatePen(PS_SOLID, width_px.max(1) as i32, color) };
+        if pen.is_null() {
+            return Err("创建画笔失败".to_string());
+        }
+        let old_pen = unsafe { SelectObject(self.memory_dc, pen) };
+        let old_brush = unsafe { SelectObject(self.memory_dc, GetStockObject(NULL_BRUSH)) };
+        let ok = unsafe { Rectangle(self.memory_dc, rect.left, rect.top, rect.right, rect.bottom) };
+        unsafe {
+            SelectObject(self.memory_dc, old_brush);
+            SelectObject(self.memory_dc, old_pen);
+            DeleteObject(pen);
+        }
+        if ok == 0 {
+            return Err("绘制矩形边框失败".to_string());
+        }
+        Ok(())
+    }
+
+    fn draw_line(
+        &self,
+        x1: i32,
+        y1: i32,
+        x2: i32,
+        y2: i32,
+        color: u32,
+        width_px: u32,
+    ) -> Result<(), String> {
+        let pen = unsafe { CreatePen(PS_SOLID, width_px.max(1) as i32, color) };
+        if pen.is_null() {
+            return Err("创建网格画笔失败".to_string());
+        }
+        let old_pen = unsafe { SelectObject(self.memory_dc, pen) };
+        let ok = unsafe {
+            MoveToEx(self.memory_dc, x1, y1, ptr::null_mut()) != 0
+                && LineTo(self.memory_dc, x2, y2) != 0
+        };
+        unsafe {
+            SelectObject(self.memory_dc, old_pen);
+            DeleteObject(pen);
+        }
+        if !ok {
+            return Err("绘制网格线失败".to_string());
+        }
+        Ok(())
+    }
+
+    fn base_rect(&self, base: &ComponentBase) -> RECT {
+        let left = mm_to_px(base.x_mm, self.dpi) as i32;
+        let top = mm_to_px(base.y_mm, self.dpi) as i32;
+        let width = mm_to_px(base.width_mm, self.dpi) as i32;
+        let height = mm_to_px(base.height_mm, self.dpi) as i32;
+        RECT {
+            left,
+            top,
+            right: left + width,
+            bottom: top + height,
+        }
+    }
+
+    fn finish(self) -> Result<Bitmap, String> {
+        let mut bitmap_info = bitmap_info(self.width_px, self.height_px);
+        let mut bgra = vec![0_u8; (self.width_px * self.height_px * 4) as usize];
+        let result = unsafe {
+            GetDIBits(
+                self.memory_dc,
+                self.bitmap,
+                0,
+                self.height_px,
+                bgra.as_mut_ptr().cast(),
+                &mut bitmap_info,
+                DIB_RGB_COLORS,
+            )
+        };
+
+        if result == 0 {
+            return Err("读取 DIB 位图失败".to_string());
+        }
+
+        let mut rgba = Vec::with_capacity(bgra.len());
+        for pixel in bgra.chunks_exact(4) {
+            rgba.extend_from_slice(&[pixel[2], pixel[1], pixel[0], 255]);
+        }
+
+        Ok(Bitmap {
+            width_px: self.width_px,
+            height_px: self.height_px,
+            dpi_x: self.dpi,
+            dpi_y: self.dpi,
+            rgba_bytes: rgba,
+        })
+    }
+}
+
+impl Drop for GdiCanvas {
+    fn drop(&mut self) {
+        unsafe {
+            if !self.memory_dc.is_null() && !self.old_bitmap.is_null() {
+                SelectObject(self.memory_dc, self.old_bitmap);
+            }
+            if !self.bitmap.is_null() {
+                DeleteObject(self.bitmap);
+            }
+            if !self.memory_dc.is_null() {
+                DeleteDC(self.memory_dc);
+            }
+            if !self.screen_dc.is_null() {
+                ReleaseDC(HWND::default(), self.screen_dc);
+            }
+        }
+    }
+}
+
+fn bitmap_info(width_px: u32, height_px: u32) -> BITMAPINFO {
+    BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width_px as i32,
+            biHeight: -(height_px as i32),
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB,
+            biSizeImage: width_px * height_px * 4,
+            biXPelsPerMeter: 0,
+            biYPelsPerMeter: 0,
+            biClrUsed: 0,
+            biClrImportant: 0,
+        },
+        bmiColors: [Default::default()],
+    }
+}
+
+fn create_font(
+    font_size_pt: f64,
+    dpi: u32,
+    bold: bool,
+    italic: bool,
+) -> Result<*mut c_void, String> {
+    let height = -(font_size_pt / 72.0 * f64::from(dpi)).round() as i32;
+    let face_name = to_wide("Microsoft YaHei");
+    let font = unsafe {
+        CreateFontW(
+            height,
+            0,
+            0,
+            0,
+            if bold { FW_BOLD } else { FW_NORMAL } as i32,
+            u32::from(italic),
+            0,
+            0,
+            DEFAULT_CHARSET.into(),
+            OUT_DEFAULT_PRECIS.into(),
+            CLIP_DEFAULT_PRECIS.into(),
+            CLEARTYPE_QUALITY.into(),
+            DEFAULT_PITCH as u32,
+            face_name.as_ptr(),
+        )
+    };
+    if font.is_null() {
+        return Err("创建字体失败".to_string());
+    }
+    Ok(font)
+}
+
+fn draw_text_flags(align: Option<&str>, ellipsis: bool) -> u32 {
+    let mut flags = DT_SINGLELINE | DT_VCENTER;
+    flags |= match align {
+        Some("center") => DT_CENTER,
+        Some("right") => DT_RIGHT,
+        _ => DT_LEFT,
+    };
+    if ellipsis {
+        flags |= DT_END_ELLIPSIS;
+    }
+    flags
+}
+
+fn inset_rect(rect: RECT, value: i32) -> RECT {
+    RECT {
+        left: rect.left + value,
+        top: rect.top + value,
+        right: rect.right - value,
+        bottom: rect.bottom - value,
+    }
+}
+
+fn parse_color(value: &str) -> Option<u32> {
+    let value = value.trim();
+    let hex = value.strip_prefix('#')?;
+    let (red, green, blue) = match hex.len() {
+        3 => {
+            let red = u8::from_str_radix(&hex[0..1].repeat(2), 16).ok()?;
+            let green = u8::from_str_radix(&hex[1..2].repeat(2), 16).ok()?;
+            let blue = u8::from_str_radix(&hex[2..3].repeat(2), 16).ok()?;
+            (red, green, blue)
+        }
+        6 => {
+            let red = u8::from_str_radix(&hex[0..2], 16).ok()?;
+            let green = u8::from_str_radix(&hex[2..4], 16).ok()?;
+            let blue = u8::from_str_radix(&hex[4..6], 16).ok()?;
+            (red, green, blue)
+        }
+        _ => return None,
+    };
+    Some(rgb(red, green, blue))
+}
+
+fn rgb(red: u8, green: u8, blue: u8) -> u32 {
+    u32::from(red) | (u32::from(green) << 8) | (u32::from(blue) << 16)
+}
+
+fn to_wide(value: &str) -> Vec<u16> {
+    value.encode_utf16().chain(std::iter::once(0)).collect()
+}

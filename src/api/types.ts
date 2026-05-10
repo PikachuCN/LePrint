@@ -59,3 +59,21 @@ export interface LabelTemplate {
 export interface TemplateListResponse {
   items: LabelTemplate[];
 }
+
+export interface TemplatePreviewRequest {
+  templateId: string;
+  data: Record<string, unknown>;
+  options?: {
+    debugGrid?: boolean;
+    rotation?: 0 | 90 | 180 | 270;
+    mirrorX?: boolean;
+    mirrorY?: boolean;
+  };
+}
+
+export interface TemplatePreviewResponse {
+  imageFormat: 'png';
+  widthPx: number;
+  heightPx: number;
+  dataUrl: string;
+}
