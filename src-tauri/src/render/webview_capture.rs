@@ -110,6 +110,9 @@ fn start_html_render_on_main_thread(
     tx: mpsc::Sender<Result<(), String>>,
 ) {
     let window = if let Some(window) = app_handle.get_webview_window(CAPTURE_WINDOW_LABEL) {
+        if let Err(error) = window.hide() {
+            tracing::warn!("隐藏复用的 WebView2 渲染窗口失败：{error}");
+        }
         window
     } else {
         let Ok(blank_url) = "about:blank".parse() else {
@@ -128,7 +131,7 @@ fn start_html_render_on_main_thread(
         .resizable(false)
         .skip_taskbar(true)
         .decorations(false)
-        .visible(true)
+        .visible(false)
         .build()
         {
             Ok(window) => window,

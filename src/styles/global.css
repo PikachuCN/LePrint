@@ -111,6 +111,14 @@ body {
   overflow: hidden;
 }
 
+.editor-card-actions {
+  width: 100%;
+}
+
+.editor-card-actions .arco-space {
+  row-gap: 8px;
+}
+
 .editor-component-active {
   background: #f2f6ff;
 }

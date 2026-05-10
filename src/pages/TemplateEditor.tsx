@@ -34,20 +34,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   createPrintJob,
   generateTemplate,
-  getPrinterCapabilities,
   getPrinters,
   getTemplates,
   previewTemplate,
   saveTemplate,
 } from '../api/client';
-import {
-  buildPaperOptions,
-  createFallbackPaper,
-  findPaperById,
-  findPaperBySize,
-  paperLabel,
-} from '../api/printerPaper';
-import type { LabelTemplate, PrinterCapabilities, PrinterInfo } from '../api/types';
+import { createFallbackPaper, paperLabel } from '../api/printerPaper';
+import type { LabelTemplate, PrinterInfo } from '../api/types';
 
 const { Paragraph, Text } = Typography;
 const defaultCanvasWidthPx = 560;
@@ -56,7 +49,6 @@ const canvasReservedHeightPx = 24;
 const minComponentSizeMm = 2;
 const defaultColor = '#000000';
 const defaultBackground = '#ffffff';
-const defaultPaper = createFallbackPaper(50, 30);
 
 type ComponentType = 'text' | 'qrcode' | 'barcode' | 'rect';
 type ResizeHandle = 'east' | 'south' | 'southEast';
@@ -97,10 +89,7 @@ export function TemplateEditor() {
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const [printers, setPrinters] = useState<PrinterInfo[]>([]);
   const [loadingPrinters, setLoadingPrinters] = useState(false);
-  const [loadingCapabilities, setLoadingCapabilities] = useState(false);
   const [printerName, setPrinterName] = useState('');
-  const [printerCapabilities, setPrinterCapabilities] = useState<PrinterCapabilities | null>(null);
-  const [selectedPaperId, setSelectedPaperId] = useState(defaultPaper.id);
   const [canvasViewport, setCanvasViewport] = useState({
     width: defaultCanvasWidthPx,
     height: 640,
@@ -123,19 +112,12 @@ export function TemplateEditor() {
     () => createFallbackPaper(activeTemplate?.size.widthMm ?? 50, activeTemplate?.size.heightMm ?? 30),
     [activeTemplate],
   );
-  const paperOptions = useMemo(
-    () => buildPaperOptions(printerCapabilities, fallbackPaper),
-    [fallbackPaper, printerCapabilities],
-  );
-  const selectedPaper = useMemo(
-    () => findPaperById(paperOptions, selectedPaperId) ?? paperOptions[0] ?? fallbackPaper,
-    [fallbackPaper, paperOptions, selectedPaperId],
-  );
   const components = useMemo(
     () => activeTemplate?.components.map((component, index) => normalizeComponent(component, index)) ?? [],
     [activeTemplate],
   );
   const selectedComponent = components.find((component) => component.id === selectedComponentId);
+  const previewPaper = fallbackPaper;
   const canvasMetrics = useMemo(() => {
     if (!activeTemplate) {
       return null;
@@ -186,31 +168,6 @@ export function TemplateEditor() {
     return () => observer.disconnect();
   }, []);
 
-  useEffect(() => {
-    if (!printerName) {
-      return;
-    }
-    void loadPrinterCapabilities(printerName);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 打印机名是能力刷新入口，模板状态变化不应重复请求驱动纸张。
-  }, [printerName]);
-
-  useEffect(() => {
-    if (!activeTemplate || paperOptions.length === 0 || dirty) {
-      return;
-    }
-    const sizeMatchedPaper = findPaperBySize(
-      paperOptions,
-      activeTemplate.size.widthMm,
-      activeTemplate.size.heightMm,
-    );
-    const nextPaperId = sizeMatchedPaper?.id ?? selectedPaperId;
-    if (paperOptions.some((paper) => paper.id === nextPaperId)) {
-      setSelectedPaperId(nextPaperId);
-    } else {
-      setSelectedPaperId(paperOptions[0].id);
-    }
-  }, [activeTemplate, activeTemplate?.id, activeTemplate?.size.widthMm, activeTemplate?.size.heightMm, dirty, paperOptions, selectedPaperId]);
-
   async function loadTemplates() {
     setLoadingTemplates(true);
     try {
@@ -236,25 +193,6 @@ export function TemplateEditor() {
       Message.error(error instanceof Error ? error.message : '读取打印机失败');
     } finally {
       setLoadingPrinters(false);
-    }
-  }
-
-  async function loadPrinterCapabilities(nextPrinterName: string) {
-    setLoadingCapabilities(true);
-    try {
-      const response = await getPrinterCapabilities(nextPrinterName);
-      setPrinterCapabilities(response);
-      setSelectedPaperId((current) =>
-        response.papers.some((paper) => paper.id === current)
-          ? current
-          : response.papers[0]?.id ?? fallbackPaper.id,
-      );
-    } catch (error) {
-      setPrinterCapabilities(null);
-      setSelectedPaperId(fallbackPaper.id);
-      Message.warning(error instanceof Error ? error.message : '读取打印机纸张能力失败，已使用模板尺寸');
-    } finally {
-      setLoadingCapabilities(false);
     }
   }
 
@@ -332,8 +270,8 @@ export function TemplateEditor() {
         options: {
           debugGrid: false,
           paper: {
-            widthMm: selectedPaper.widthMm,
-            heightMm: selectedPaper.heightMm,
+            widthMm: previewPaper.widthMm,
+            heightMm: previewPaper.heightMm,
           },
         },
       });
@@ -378,8 +316,8 @@ export function TemplateEditor() {
           debugGrid: false,
           dpi: activeTemplate.size.dpi,
           paper: {
-            widthMm: selectedPaper.widthMm,
-            heightMm: selectedPaper.heightMm,
+            widthMm: previewPaper.widthMm,
+            heightMm: previewPaper.heightMm,
           },
           rotation: activeTemplate.layout.rotation,
           mirrorX: activeTemplate.layout.mirrorX,
@@ -392,10 +330,6 @@ export function TemplateEditor() {
     } finally {
       setPrintingTest(false);
     }
-  }
-
-  function handlePaperChange(paperId: string) {
-    setSelectedPaperId(paperId);
   }
 
   function updateActiveTemplate(updater: (template: LabelTemplate) => LabelTemplate) {
@@ -724,47 +658,51 @@ export function TemplateEditor() {
         </Card>
       </Grid.Col>
       <Grid.Col xs={24} lg={12}>
-        <Card
-          title="标签画布"
-          className="editor-panel"
-          extra={
-            <Space wrap>
-              <Button icon={<IconCopy />} disabled={!selectedComponent} onClick={copySelectedComponent}>
-                复制
-              </Button>
-              <Button icon={<IconCopy />} disabled={!clipboardComponent} onClick={pasteComponent}>
-                粘贴
-              </Button>
-              <Button icon={<IconDelete />} status="danger" disabled={!selectedComponent} onClick={deleteSelectedComponent}>
-                删除
-              </Button>
-              <Button icon={selectedComponent?.locked ? <IconUnlock /> : <IconLock />} disabled={!selectedComponent} onClick={toggleSelectedLock}>
-                {selectedComponent?.locked ? '解锁' : '锁定'}
-              </Button>
-              <Button icon={<IconArrowUp />} disabled={!selectedComponent} onClick={() => moveLayer('up')}>
-                上移
-              </Button>
-              <Button icon={<IconArrowDown />} disabled={!selectedComponent} onClick={() => moveLayer('down')}>
-                下移
-              </Button>
-              <Button disabled={!selectedComponent} onClick={() => moveLayer('top')}>
-                置顶
-              </Button>
-              <Button disabled={!selectedComponent} onClick={() => moveLayer('bottom')}>
-                置底
-              </Button>
-              <Button icon={<IconEye />} loading={loadingPreview} onClick={loadPreview}>
-                预览
-              </Button>
-              <Button icon={<IconPrinter />} loading={printingTest} onClick={printTestLabel}>
-                测试打印
-              </Button>
-              <Button icon={<IconSave />} loading={savingLayout} disabled={!dirty} onClick={saveLayout}>
-                保存
-              </Button>
+        <Card title="标签画布" className="editor-panel">
+          <Space direction="vertical" size={12} className="page-stack">
+            <Space direction="vertical" size={8} className="editor-card-actions">
+              <Space wrap>
+                <Button icon={<IconCopy />} disabled={!selectedComponent} onClick={copySelectedComponent}>
+                  复制
+                </Button>
+                <Button icon={<IconCopy />} disabled={!clipboardComponent} onClick={pasteComponent}>
+                  粘贴
+                </Button>
+                <Button icon={<IconDelete />} status="danger" disabled={!selectedComponent} onClick={deleteSelectedComponent}>
+                  删除
+                </Button>
+                <Button icon={selectedComponent?.locked ? <IconUnlock /> : <IconLock />} disabled={!selectedComponent} onClick={toggleSelectedLock}>
+                  {selectedComponent?.locked ? '解锁' : '锁定'}
+                </Button>
+                <Button icon={<IconArrowUp />} disabled={!selectedComponent} onClick={() => moveLayer('up')}>
+                  上移
+                </Button>
+                <Button icon={<IconArrowDown />} disabled={!selectedComponent} onClick={() => moveLayer('down')}>
+                  下移
+                </Button>
+                <Button disabled={!selectedComponent} onClick={() => moveLayer('top')}>
+                  置顶
+                </Button>
+                <Button disabled={!selectedComponent} onClick={() => moveLayer('bottom')}>
+                  置底
+                </Button>
+              </Space>
+              <Space wrap>
+                <Button icon={<IconEye />} loading={loadingPreview} onClick={loadPreview}>
+                  预览
+                </Button>
+                <Button icon={<IconPrinter />} loading={printingTest} onClick={printTestLabel}>
+                  测试打印
+                </Button>
+                <Button icon={<IconSave />} loading={savingLayout} disabled={!dirty} onClick={saveLayout}>
+                  保存
+                </Button>
+              </Space>
             </Space>
-          }
-        >
+            <Space wrap>
+              <Tag color="blue">标签尺寸 {paperLabel(previewPaper)}</Tag>
+              <Tag color="green">预览纸张跟随标签尺寸</Tag>
+            </Space>
           <Spin loading={loadingTemplates}>
             {activeTemplate && canvasMetrics ? (
               <div className="editor-canvas-wrap" ref={canvasWrapRef}>
@@ -818,11 +756,12 @@ export function TemplateEditor() {
               <Empty description="请选择模板" />
             )}
           </Spin>
+          </Space>
         </Card>
         {previewUrl ? (
           <Card title="预览 PNG" className="editor-panel">
             <Space wrap style={{ marginBottom: 12 }}>
-              <Tag color="blue">预览纸张 {paperLabel(selectedPaper)}</Tag>
+              <Tag color="blue">预览纸张 {paperLabel(previewPaper)}</Tag>
               <Tag color="green">DPI {activeTemplate?.size.dpi ?? '-'}</Tag>
             </Space>
             <img className="editor-preview-image" src={previewUrl} alt="模板预览" />
@@ -866,7 +805,7 @@ export function TemplateEditor() {
           </Tabs>
         </Card>
         <Card title="测试数据" className="editor-panel">
-          <Paragraph type="secondary">预览会先按模板尺寸渲染标签，再把标签图贴放到当前打印机纸张上。</Paragraph>
+          <Paragraph type="secondary">预览和测试打印都按当前模板尺寸提交纸张参数；真实纸张映射和校准请在调试校准页处理。</Paragraph>
           <Space direction="vertical" className="page-stack" style={{ marginBottom: 12 }}>
             <Select
               value={printerName || undefined}
@@ -880,18 +819,7 @@ export function TemplateEditor() {
                 </Select.Option>
               ))}
             </Select>
-            <Select
-              value={selectedPaper.id}
-              placeholder="选择预览纸张"
-              loading={loadingCapabilities}
-              onChange={(value) => handlePaperChange(String(value))}
-            >
-              {paperOptions.map((paper) => (
-                <Select.Option key={paper.id} value={paper.id}>
-                  {paperLabel(paper)}
-                </Select.Option>
-              ))}
-            </Select>
+            <Tag color="blue">提交纸张：{paperLabel(previewPaper)}</Tag>
           </Space>
           <Input.TextArea
             value={testData}
