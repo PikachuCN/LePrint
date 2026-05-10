@@ -23,6 +23,7 @@
 - 2026-05-10：补齐基础模板编辑器，支持模板选择、组件列表、毫米网格画布、组件选中、属性面板、测试 JSON 和预览 PNG；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
 - 2026-05-10：模板编辑器支持组件拖动、1mm/5mm 磁力对齐和保存布局；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
 - 2026-05-10：模板编辑器新增测试打印入口，可用当前测试 JSON、模板尺寸和打印机名称创建打印任务；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
+- 2026-05-10：模板编辑器新增组件尺寸调整手柄和属性面板毫米精确输入；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
 
 ## Milestone 1：仓库与规范
 
@@ -180,7 +181,7 @@
 - [x] Arco 模板列表。
 - [x] 模板编辑器。
 - [x] 组件拖动。
-- [ ] 大小调整。
+- [x] 大小调整。
 - [x] 磁力对齐。
 - [x] 属性面板。
 - [x] 测试数据。

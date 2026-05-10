@@ -5,6 +5,7 @@ import {
   Empty,
   Grid,
   Input,
+  InputNumber,
   List,
   Message,
   Select,
@@ -27,6 +28,7 @@ import type { LabelTemplate } from '../api/types';
 
 const { Paragraph, Text } = Typography;
 const canvasWidthPx = 560;
+const minComponentSizeMm = 2;
 
 interface EditorComponent {
   id: string;
@@ -38,6 +40,9 @@ interface EditorComponent {
   text?: string;
   binding?: string;
 }
+
+type ResizeHandle = 'east' | 'south' | 'southEast';
+type GeometryField = 'xMm' | 'yMm' | 'widthMm' | 'heightMm';
 
 export function TemplateEditor() {
   const [templates, setTemplates] = useState<LabelTemplate[]>([]);
@@ -253,7 +258,69 @@ export function TemplateEditor() {
     setDirty(true);
   }
 
-  function startDrag(component: EditorComponent, event: React.PointerEvent<HTMLButtonElement>) {
+  function resizeComponent(componentId: string, nextWidthMm: number, nextHeightMm: number) {
+    if (!activeTemplate) {
+      return;
+    }
+
+    const nextTemplate = {
+      ...activeTemplate,
+      components: activeTemplate.components.map((rawComponent) => {
+        const component = normalizeComponent(rawComponent);
+        if (component.id !== componentId) {
+          return rawComponent;
+        }
+
+        return {
+          ...rawComponent,
+          widthMm: roundMm(clamp(nextWidthMm, minComponentSizeMm, activeTemplate.size.widthMm - component.xMm)),
+          heightMm: roundMm(clamp(nextHeightMm, minComponentSizeMm, activeTemplate.size.heightMm - component.yMm)),
+        };
+      }),
+    };
+
+    setTemplates((current) =>
+      current.map((template) => (template.id === nextTemplate.id ? nextTemplate : template)),
+    );
+    setDirty(true);
+  }
+
+  function updateSelectedComponentGeometry(field: GeometryField, value: unknown) {
+    if (!activeTemplate || !selectedComponent) {
+      return;
+    }
+    const nextValue = Number(value);
+    if (!Number.isFinite(nextValue)) {
+      return;
+    }
+
+    if (field === 'xMm') {
+      moveComponent(
+        selectedComponent.id,
+        clamp(nextValue, 0, activeTemplate.size.widthMm - selectedComponent.widthMm),
+        selectedComponent.yMm,
+      );
+      return;
+    }
+
+    if (field === 'yMm') {
+      moveComponent(
+        selectedComponent.id,
+        selectedComponent.xMm,
+        clamp(nextValue, 0, activeTemplate.size.heightMm - selectedComponent.heightMm),
+      );
+      return;
+    }
+
+    if (field === 'widthMm') {
+      resizeComponent(selectedComponent.id, nextValue, selectedComponent.heightMm);
+      return;
+    }
+
+    resizeComponent(selectedComponent.id, selectedComponent.widthMm, nextValue);
+  }
+
+  function startDrag(component: EditorComponent, event: React.PointerEvent<HTMLElement>) {
     if (!activeTemplate || !canvasMetrics || !canvasRef.current) {
       return;
     }
@@ -281,6 +348,53 @@ export function TemplateEditor() {
         snapToGrid(clamp(rawXmm, 0, maxXmm), snapMm),
         snapToGrid(clamp(rawYmm, 0, maxYmm), snapMm),
       );
+    }
+
+    function handlePointerUp() {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+    }
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp, { once: true });
+  }
+
+  function startResize(
+    component: EditorComponent,
+    handle: ResizeHandle,
+    event: React.PointerEvent<HTMLElement>,
+  ) {
+    if (!activeTemplate || !canvasMetrics) {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setSelectedComponentId(component.id);
+
+    const mmToPx = canvasMetrics.mmToPx;
+    const startClientX = event.clientX;
+    const startClientY = event.clientY;
+    const startWidthMm = component.widthMm;
+    const startHeightMm = component.heightMm;
+    const maxWidthMm = activeTemplate.size.widthMm - component.xMm;
+    const maxHeightMm = activeTemplate.size.heightMm - component.yMm;
+
+    function handlePointerMove(moveEvent: PointerEvent) {
+      const snapMm = moveEvent.shiftKey ? 5 : 1;
+      const deltaXmm = (moveEvent.clientX - startClientX) / mmToPx;
+      const deltaYmm = (moveEvent.clientY - startClientY) / mmToPx;
+      const nextWidthMm =
+        handle === 'east' || handle === 'southEast'
+          ? snapToGrid(clamp(startWidthMm + deltaXmm, minComponentSizeMm, maxWidthMm), snapMm)
+          : startWidthMm;
+      const nextHeightMm =
+        handle === 'south' || handle === 'southEast'
+          ? snapToGrid(clamp(startHeightMm + deltaYmm, minComponentSizeMm, maxHeightMm), snapMm)
+          : startHeightMm;
+
+      resizeComponent(component.id, nextWidthMm, nextHeightMm);
     }
 
     function handlePointerUp() {
@@ -363,19 +477,39 @@ export function TemplateEditor() {
                   style={canvasStyle(canvasMetrics.widthPx, canvasMetrics.heightPx, canvasMetrics.mmToPx)}
                 >
                   {components.map((component) => (
-                    <button
+                    <div
                       key={component.id}
-                      type="button"
                       className={
                         component.id === selectedComponentId
                           ? 'editor-component editor-component-selected'
                           : 'editor-component'
                       }
+                      role="button"
+                      tabIndex={0}
                       style={componentStyle(component, canvasMetrics.mmToPx)}
                       onPointerDown={(event) => startDrag(component, event)}
                     >
-                      <span>{componentLabel(component)}</span>
-                    </button>
+                      <span className="editor-component-label">{componentLabel(component)}</span>
+                      {component.id === selectedComponentId ? (
+                        <>
+                          <span
+                            className="editor-resize-handle editor-resize-handle-east"
+                            aria-label="向右调整宽度"
+                            onPointerDown={(event) => startResize(component, 'east', event)}
+                          />
+                          <span
+                            className="editor-resize-handle editor-resize-handle-south"
+                            aria-label="向下调整高度"
+                            onPointerDown={(event) => startResize(component, 'south', event)}
+                          />
+                          <span
+                            className="editor-resize-handle editor-resize-handle-south-east"
+                            aria-label="同时调整宽度和高度"
+                            onPointerDown={(event) => startResize(component, 'southEast', event)}
+                          />
+                        </>
+                      ) : null}
+                    </div>
                   ))}
                 </div>
               </div>
@@ -392,20 +526,60 @@ export function TemplateEditor() {
       </Grid.Col>
       <Grid.Col xs={24} lg={6}>
         <Card title="属性面板" className="editor-panel">
-          {selectedComponent ? (
-            <Descriptions
-              size="small"
-              column={1}
-              data={[
-                { label: '组件 ID', value: selectedComponent.id },
-                { label: '类型', value: componentTypeName(selectedComponent.type) },
-                { label: 'X', value: `${selectedComponent.xMm} mm` },
-                { label: 'Y', value: `${selectedComponent.yMm} mm` },
-                { label: '宽度', value: `${selectedComponent.widthMm} mm` },
-                { label: '高度', value: `${selectedComponent.heightMm} mm` },
-                { label: '绑定字段', value: textValue(selectedComponent.binding) },
-              ]}
-            />
+          {selectedComponent && activeTemplate ? (
+            <Space direction="vertical" className="page-stack">
+              <Descriptions
+                size="small"
+                column={1}
+                data={[
+                  { label: '组件 ID', value: selectedComponent.id },
+                  { label: '类型', value: componentTypeName(selectedComponent.type) },
+                  { label: '绑定字段', value: textValue(selectedComponent.binding) },
+                ]}
+              />
+              <Grid.Row gutter={[8, 8]}>
+                <Grid.Col span={12}>
+                  <Text className="editor-field-label">X mm</Text>
+                  <InputNumber
+                    value={selectedComponent.xMm}
+                    min={0}
+                    max={activeTemplate.size.widthMm - selectedComponent.widthMm}
+                    precision={2}
+                    onChange={(value) => updateSelectedComponentGeometry('xMm', value)}
+                  />
+                </Grid.Col>
+                <Grid.Col span={12}>
+                  <Text className="editor-field-label">Y mm</Text>
+                  <InputNumber
+                    value={selectedComponent.yMm}
+                    min={0}
+                    max={activeTemplate.size.heightMm - selectedComponent.heightMm}
+                    precision={2}
+                    onChange={(value) => updateSelectedComponentGeometry('yMm', value)}
+                  />
+                </Grid.Col>
+                <Grid.Col span={12}>
+                  <Text className="editor-field-label">宽度 mm</Text>
+                  <InputNumber
+                    value={selectedComponent.widthMm}
+                    min={minComponentSizeMm}
+                    max={activeTemplate.size.widthMm - selectedComponent.xMm}
+                    precision={2}
+                    onChange={(value) => updateSelectedComponentGeometry('widthMm', value)}
+                  />
+                </Grid.Col>
+                <Grid.Col span={12}>
+                  <Text className="editor-field-label">高度 mm</Text>
+                  <InputNumber
+                    value={selectedComponent.heightMm}
+                    min={minComponentSizeMm}
+                    max={activeTemplate.size.heightMm - selectedComponent.yMm}
+                    precision={2}
+                    onChange={(value) => updateSelectedComponentGeometry('heightMm', value)}
+                  />
+                </Grid.Col>
+              </Grid.Row>
+            </Space>
           ) : (
             <Empty description="请选择组件" />
           )}
