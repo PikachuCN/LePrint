@@ -1,4 +1,8 @@
-use axum::{middleware, routing::get, Router};
+use axum::{
+    middleware,
+    routing::{get, post},
+    Router,
+};
 use tower_http::cors::{Any, CorsLayer};
 
 use crate::{config::SecurityConfig, security, storage::db::Database};
@@ -16,6 +20,18 @@ pub fn router(state: ApiState) -> Router {
     Router::new()
         .route("/api/v1/health", get(health::health))
         .route("/api/v1/service/info", get(service::info))
+        .route(
+            "/api/v1/service/url-scheme",
+            get(service::url_scheme_status),
+        )
+        .route(
+            "/api/v1/service/url-scheme/register",
+            post(service::register_url_scheme),
+        )
+        .route(
+            "/api/v1/service/url-scheme/unregister",
+            post(service::unregister_url_scheme),
+        )
         .route("/api/v1/printers", get(printers::list))
         .route(
             "/api/v1/printers/{printerName}/capabilities",

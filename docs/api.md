@@ -15,6 +15,7 @@ Authorization: Bearer <token>
 ```
 
 `/health`、`/service/info` 和 `/demo` 用于服务发现和接入说明，当前允许无 Token 访问。
+`/service/url-scheme` 系列接口用于本机设置页主动注册或注销 `labelprint://open`，只写入当前用户注册表。
 
 ## 统一错误响应
 
@@ -104,6 +105,71 @@ Host: 127.0.0.1:17888
 | `singleExe` | boolean | 是否以单文件 exe 为主交付目标 |
 | `webview` | string | 桌面 WebView 类型 |
 | `platform` | string | 当前平台 |
+
+## GET /service/url-scheme
+
+读取 `labelprint://open` 的当前注册状态。Windows 版读取 `HKCU\Software\Classes\labelprint`，不需要管理员权限。
+
+请求示例：
+
+```http
+GET /api/v1/service/url-scheme HTTP/1.1
+Host: 127.0.0.1:17888
+```
+
+响应示例：
+
+```json
+{
+  "scheme": "labelprint",
+  "deepLink": "labelprint://open",
+  "registered": true,
+  "commandMatchesCurrentExecutable": true,
+  "command": "\"C:\\Tools\\label-print-server.exe\" \"%1\"",
+  "expectedCommand": "\"C:\\Tools\\label-print-server.exe\" \"%1\"",
+  "executablePath": "C:\\Tools\\label-print-server.exe",
+  "supported": true
+}
+```
+
+字段说明：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `scheme` | string | 协议名 |
+| `deepLink` | string | 推荐启动链接 |
+| `registered` | boolean | 当前用户是否已注册协议 |
+| `commandMatchesCurrentExecutable` | boolean | 注册命令是否指向当前运行的 exe |
+| `command` | string \| null | 注册表中读取到的启动命令 |
+| `expectedCommand` | string \| null | 当前 exe 期望写入的启动命令 |
+| `executablePath` | string \| null | 当前运行的 exe 路径 |
+| `supported` | boolean | 当前平台是否支持该操作 |
+
+## POST /service/url-scheme/register
+
+注册 `labelprint://open` 到当前运行的 exe。该接口写入 `HKCU`，不会写入 `HKLM`，不会要求管理员权限。
+
+请求示例：
+
+```http
+POST /api/v1/service/url-scheme/register HTTP/1.1
+Host: 127.0.0.1:17888
+```
+
+响应示例同 `GET /service/url-scheme`。
+
+## POST /service/url-scheme/unregister
+
+注销当前用户下的 `labelprint://open` 注册信息。
+
+请求示例：
+
+```http
+POST /api/v1/service/url-scheme/unregister HTTP/1.1
+Host: 127.0.0.1:17888
+```
+
+响应示例同 `GET /service/url-scheme`，注销后 `registered` 为 `false`。
 
 ## 后续 API 规划
 

@@ -1,8 +1,14 @@
 use std::net::SocketAddr;
 
-use axum::Json;
+use axum::{
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    Json,
+};
 use serde::Serialize;
 use tracing::{error, info};
+
+use crate::url_scheme::{self, UrlSchemeStatus};
 
 use super::routes::{self, ApiState};
 
@@ -51,4 +57,26 @@ pub async fn info() -> Json<ServiceInfoResponse> {
         webview: "WebView2",
         platform: std::env::consts::OS,
     })
+}
+
+pub async fn url_scheme_status() -> Result<Json<UrlSchemeStatus>, Response> {
+    url_scheme::status()
+        .map(Json)
+        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error))
+}
+
+pub async fn register_url_scheme() -> Result<Json<UrlSchemeStatus>, Response> {
+    url_scheme::register()
+        .map(Json)
+        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error))
+}
+
+pub async fn unregister_url_scheme() -> Result<Json<UrlSchemeStatus>, Response> {
+    url_scheme::unregister()
+        .map(Json)
+        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error))
+}
+
+fn error_response(status: StatusCode, message: String) -> Response {
+    (status, message).into_response()
 }

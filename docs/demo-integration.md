@@ -62,6 +62,19 @@ client.onJobUpdated(job.jobId, (event) => {
 <a href="labelprint://open">启动标签打印服务</a>
 ```
 
+可以通过本地服务读取协议注册状态：
+
+```js
+const response = await fetch("http://127.0.0.1:17888/api/v1/service/url-scheme");
+const status = await response.json();
+
+if (status.registered) {
+  location.href = status.deepLink;
+}
+```
+
+URL Scheme 注册由用户在客户端设置页主动触发，第三方网页不要静默替用户修改系统配置。
+
 ## Demo 当前能力
 
 - 检查服务是否运行。

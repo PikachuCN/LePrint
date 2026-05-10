@@ -71,6 +71,29 @@ http://127.0.0.1:17888/demo
 
 如果 `%APPDATA%/LabelPrintServer/config.json` 不存在，程序会写入默认配置。默认配置只监听 `127.0.0.1`，局域网访问保持关闭。
 
+## URL Scheme
+
+便携版不会依赖安装器写入 URL Scheme。用户可以在设置页主动注册或注销：
+
+```text
+labelprint://open
+```
+
+当前 Windows 实现写入：
+
+```text
+HKCU\Software\Classes\labelprint
+HKCU\Software\Classes\labelprint\shell\open\command
+```
+
+启动命令格式为：
+
+```text
+"当前运行的 label-print-server.exe 路径" "%1"
+```
+
+该方式只影响当前用户，不需要管理员权限。复制 exe 到新目录后，如果希望 `labelprint://open` 指向新位置，需要重新在设置页点击“注册 URL Scheme”。
+
 ## WebView2 Runtime
 
 Tauri 在 Windows 上需要 WebView2 Runtime。由于本项目主交付物不是安装包，不能依赖安装器安装 WebView2。

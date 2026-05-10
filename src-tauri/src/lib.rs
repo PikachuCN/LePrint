@@ -10,6 +10,7 @@ mod security;
 mod storage;
 mod template;
 mod tray;
+mod url_scheme;
 mod webview2_runtime;
 
 use tracing::info;

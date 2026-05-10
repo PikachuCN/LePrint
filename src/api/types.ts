@@ -5,6 +5,17 @@ export interface HealthResponse {
   serverTime: string;
 }
 
+export interface UrlSchemeStatus {
+  scheme: string;
+  deepLink: string;
+  registered: boolean;
+  commandMatchesCurrentExecutable: boolean;
+  command?: string;
+  expectedCommand?: string;
+  executablePath?: string;
+  supported: boolean;
+}
+
 export interface PrinterInfo {
   name: string;
   isDefault: boolean;

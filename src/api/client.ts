@@ -8,6 +8,7 @@ import type {
   TemplateListResponse,
   TemplatePreviewRequest,
   TemplatePreviewResponse,
+  UrlSchemeStatus,
 } from './types';
 
 const baseUrl = 'http://127.0.0.1:17888/api/v1';
@@ -34,6 +35,34 @@ export async function getTemplates(): Promise<TemplateListResponse> {
     throw new Error(`读取模板失败：${response.status}`);
   }
   return response.json() as Promise<TemplateListResponse>;
+}
+
+export async function getUrlSchemeStatus(): Promise<UrlSchemeStatus> {
+  const response = await fetch(`${baseUrl}/service/url-scheme`);
+  if (!response.ok) {
+    throw new Error(`读取 URL Scheme 状态失败：${response.status}`);
+  }
+  return response.json() as Promise<UrlSchemeStatus>;
+}
+
+export async function registerUrlScheme(): Promise<UrlSchemeStatus> {
+  const response = await fetch(`${baseUrl}/service/url-scheme/register`, {
+    method: 'POST',
+  });
+  if (!response.ok) {
+    throw new Error(`注册 URL Scheme 失败：${response.status}`);
+  }
+  return response.json() as Promise<UrlSchemeStatus>;
+}
+
+export async function unregisterUrlScheme(): Promise<UrlSchemeStatus> {
+  const response = await fetch(`${baseUrl}/service/url-scheme/unregister`, {
+    method: 'POST',
+  });
+  if (!response.ok) {
+    throw new Error(`注销 URL Scheme 失败：${response.status}`);
+  }
+  return response.json() as Promise<UrlSchemeStatus>;
 }
 
 export async function saveTemplate(template: LabelTemplate): Promise<LabelTemplate> {
