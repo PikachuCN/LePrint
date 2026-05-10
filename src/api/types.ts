@@ -215,4 +215,21 @@ export interface GenerateTemplateRequest {
 
 export interface GenerateTemplateResponse {
   template: LabelTemplate;
+  source: 'mock' | 'provider';
+}
+
+export interface AiSettingsResponse {
+  enabled: boolean;
+  baseUrl: string;
+  model: string;
+  hasApiKey: boolean;
+  timeoutSecs: number;
+}
+
+export interface UpdateAiSettingsRequest {
+  enabled: boolean;
+  baseUrl: string;
+  model: string;
+  apiKey?: string;
+  timeoutSecs?: number;
 }

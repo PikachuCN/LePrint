@@ -1,6 +1,7 @@
 import type {
   CreatePrintJobRequest,
   CreatePrintJobResponse,
+  AiSettingsResponse,
   HealthResponse,
   GenerateTemplateRequest,
   GenerateTemplateResponse,
@@ -14,6 +15,7 @@ import type {
   TemplateListResponse,
   TemplatePreviewRequest,
   TemplatePreviewResponse,
+  UpdateAiSettingsRequest,
   UrlSchemeStatus,
 } from './types';
 
@@ -221,4 +223,26 @@ export async function generateTemplate(
     throw new Error(`生成模板失败：${response.status}`);
   }
   return response.json() as Promise<GenerateTemplateResponse>;
+}
+
+export async function getAiSettings(): Promise<AiSettingsResponse> {
+  const response = await fetch(`${baseUrl}/ai/settings`);
+  if (!response.ok) {
+    throw new Error(`读取 AI 设置失败：${response.status}`);
+  }
+  return response.json() as Promise<AiSettingsResponse>;
+}
+
+export async function saveAiSettings(
+  request: UpdateAiSettingsRequest,
+): Promise<AiSettingsResponse> {
+  const response = await fetch(`${baseUrl}/ai/settings`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+  if (!response.ok) {
+    throw new Error(`保存 AI 设置失败：${response.status}`);
+  }
+  return response.json() as Promise<AiSettingsResponse>;
 }

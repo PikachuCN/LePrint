@@ -42,6 +42,8 @@ pub fn run() {
             api::service::spawn_local_api(api::routes::ApiState {
                 app_handle: app.handle().clone(),
                 security: app_config.security.clone(),
+                ai: app_config.ai.clone(),
+                config_path: paths.config_path.clone(),
                 database: database.clone(),
                 events: events.clone(),
                 temp_dir: paths.temp_dir.clone(),

@@ -10,6 +10,8 @@ pub struct AppConfig {
     pub ws: ProtocolSwitch,
     pub wss: ProtocolSwitch,
     pub security: SecurityConfig,
+    #[serde(default)]
+    pub ai: AiConfig,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -44,6 +46,28 @@ pub struct SecurityConfig {
     pub allow_lan: bool,
 }
 
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiConfig {
+    pub enabled: bool,
+    pub base_url: String,
+    pub model: String,
+    pub api_key: String,
+    pub timeout_secs: u64,
+}
+
+impl Default for AiConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            base_url: "https://api.openai.com/v1".to_string(),
+            model: "gpt-4.1-mini".to_string(),
+            api_key: String::new(),
+            timeout_secs: 30,
+        }
+    }
+}
+
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
@@ -69,6 +93,7 @@ impl Default for AppConfig {
                 ],
                 allow_lan: false,
             },
+            ai: AiConfig::default(),
         }
     }
 }
@@ -106,5 +131,6 @@ mod tests {
         assert_eq!(config.http.port, 17888);
         assert!(!config.security.allow_lan);
         assert!(config.security.token.is_empty());
+        assert!(!config.ai.enabled);
     }
 }

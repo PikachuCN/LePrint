@@ -901,9 +901,43 @@ Content-Type: application/json
 
 响应示例同请求体。`scaleX` 和 `scaleY` 必须大于 `0`，`rotation` 仅支持 `0`、`90`、`180`、`270`。
 
+## GET /ai/settings
+
+读取 AI provider 配置状态。接口不会返回 API Key 明文，只返回 `hasApiKey`。
+
+响应示例：
+
+```json
+{
+  "enabled": false,
+  "baseUrl": "https://api.openai.com/v1",
+  "model": "gpt-4.1-mini",
+  "hasApiKey": false,
+  "timeoutSecs": 30
+}
+```
+
+## PUT /ai/settings
+
+保存 OpenAI-compatible provider 配置。`apiKey` 仅写入本机 `%APPDATA%/LabelPrintServer/config.json`，不会写入日志或响应；留空或省略表示沿用已保存密钥。
+
+请求示例：
+
+```json
+{
+  "enabled": true,
+  "baseUrl": "https://api.openai.com/v1",
+  "model": "gpt-4.1-mini",
+  "apiKey": "sk-***",
+  "timeoutSecs": 30
+}
+```
+
+响应示例同 `GET /ai/settings`。
+
 ## POST /ai/templates/generate
 
-根据场景和字段生成模板。当前版本为本地 mock 生成器，不调用外部 AI，不读取或保存 API Key；生成结果会通过后端模板校验。
+根据场景和字段生成模板。默认使用本地 mock 生成器；当 `PUT /ai/settings` 启用 provider 且配置完整时，会调用 OpenAI-compatible `/chat/completions`。无论来源是 mock 还是 provider，生成结果都会通过后端模板校验，且 AI 只能生成模板 JSON。
 
 请求示例：
 
@@ -959,7 +993,8 @@ Content-Type: application/json
     "components": [],
     "createdAt": "2026-05-10T15:00:00+08:00",
     "updatedAt": "2026-05-10T15:00:00+08:00"
-  }
+  },
+  "source": "mock"
 }
 ```
 

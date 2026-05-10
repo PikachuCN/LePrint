@@ -556,6 +556,46 @@ fn openapi_spec() -> Value {
                     }
                 }
             },
+            "/ai/settings": {
+                "get": {
+                    "tags": ["AI"],
+                    "summary": "读取 AI provider 设置",
+                    "description": "不会返回 API Key 明文，只返回 hasApiKey。",
+                    "responses": {
+                        "200": {
+                            "description": "AI 设置",
+                            "content": {
+                                "application/json": {
+                                    "schema": { "$ref": "#/components/schemas/AiSettingsResponse" }
+                                }
+                            }
+                        }
+                    }
+                },
+                "put": {
+                    "tags": ["AI"],
+                    "summary": "保存 AI provider 设置",
+                    "description": "API Key 仅写入本机配置文件，不会写入日志或接口响应。",
+                    "requestBody": {
+                        "required": true,
+                        "content": {
+                            "application/json": {
+                                "schema": { "$ref": "#/components/schemas/UpdateAiSettingsRequest" }
+                            }
+                        }
+                    },
+                    "responses": {
+                        "200": {
+                            "description": "保存后的 AI 设置",
+                            "content": {
+                                "application/json": {
+                                    "schema": { "$ref": "#/components/schemas/AiSettingsResponse" }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
             "/events": {
                 "get": {
                     "tags": ["事件"],
@@ -1068,7 +1108,29 @@ fn schemas() -> Value {
         "GenerateTemplateResponse": {
             "type": "object",
             "properties": {
-                "template": { "$ref": "#/components/schemas/LabelTemplate" }
+                "template": { "$ref": "#/components/schemas/LabelTemplate" },
+                "source": { "type": "string", "enum": ["mock", "provider"] }
+            }
+        },
+        "AiSettingsResponse": {
+            "type": "object",
+            "properties": {
+                "enabled": { "type": "boolean" },
+                "baseUrl": { "type": "string" },
+                "model": { "type": "string" },
+                "hasApiKey": { "type": "boolean" },
+                "timeoutSecs": { "type": "integer", "minimum": 5, "maximum": 180 }
+            }
+        },
+        "UpdateAiSettingsRequest": {
+            "type": "object",
+            "required": ["enabled", "baseUrl", "model"],
+            "properties": {
+                "enabled": { "type": "boolean" },
+                "baseUrl": { "type": "string" },
+                "model": { "type": "string" },
+                "apiKey": { "type": "string", "description": "留空或省略表示沿用已保存密钥。" },
+                "timeoutSecs": { "type": "integer", "minimum": 5, "maximum": 180 }
             }
         },
         "PrintEvent": {

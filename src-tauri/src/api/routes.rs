@@ -9,7 +9,7 @@ use tower_http::cors::{Any, CorsLayer};
 
 use crate::{
     api::{job_queue::JobQueue, render_limiter::RenderLimiter},
-    config::SecurityConfig,
+    config::{AiConfig, SecurityConfig},
     security,
     storage::db::Database,
 };
@@ -22,6 +22,8 @@ use super::{
 pub struct ApiState {
     pub app_handle: tauri::AppHandle,
     pub security: SecurityConfig,
+    pub ai: AiConfig,
+    pub config_path: PathBuf,
     pub database: Database,
     pub events: super::websocket::EventSender,
     pub temp_dir: PathBuf,
@@ -96,9 +98,10 @@ pub fn router(state: ApiState) -> Router {
             get(calibrations::get).put(calibrations::save),
         )
         .route(
-            "/api/v1/ai/templates/generate",
-            get(health::health).post(super::ai::generate),
+            "/api/v1/ai/settings",
+            get(super::ai::get_settings).put(super::ai::update_settings),
         )
+        .route("/api/v1/ai/templates/generate", post(super::ai::generate))
         .route(
             "/api/v1/events",
             get(super::websocket::events).route_layer(middleware::from_fn_with_state(
