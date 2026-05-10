@@ -19,7 +19,8 @@ import {
   IconStorage,
 } from '@arco-design/web-react/icon';
 import type { ReactNode } from 'react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { getHealth } from './api/client';
 import {
   Dashboard,
   DebugPrint,
@@ -62,8 +63,11 @@ const pageMap: Record<PageKey, ReactNode> = {
   debug: <DebugPrint />,
 };
 
+type ServiceStatus = 'initializing' | 'running' | 'offline';
+
 function App() {
   const [activePage, setActivePage] = useState<PageKey>('dashboard');
+  const [serviceStatus, setServiceStatus] = useState<ServiceStatus>('initializing');
 
   const menuItems = useMemo(
     () => [
@@ -77,6 +81,46 @@ function App() {
     ],
     [],
   );
+
+  useEffect(() => {
+    let cancelled = false;
+    let timer: number | undefined;
+
+    async function refreshHealth() {
+      try {
+        await getHealth();
+        if (!cancelled) {
+          setServiceStatus('running');
+        }
+      } catch {
+        if (!cancelled) {
+          setServiceStatus('offline');
+        }
+      } finally {
+        if (!cancelled) {
+          timer = window.setTimeout(refreshHealth, 5000);
+        }
+      }
+    }
+
+    void refreshHealth();
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+      }
+    };
+  }, []);
+
+  const serviceBadge = useMemo(() => {
+    if (serviceStatus === 'running') {
+      return { status: 'success' as const, text: '服务运行中' };
+    }
+    if (serviceStatus === 'offline') {
+      return { status: 'error' as const, text: '服务未连接' };
+    }
+    return { status: 'processing' as const, text: '服务初始化中' };
+  }, [serviceStatus]);
 
   return (
     <Layout className="app-shell">
@@ -109,7 +153,7 @@ function App() {
             <Title heading={5}>{pageTitles[activePage]}</Title>
             <Text type="secondary">默认监听 127.0.0.1:17888，面向第三方系统提供本地打印 API。</Text>
           </div>
-          <Badge status="processing" text="服务初始化中" />
+          <Badge status={serviceBadge.status} text={serviceBadge.text} />
         </Header>
         <Content className="app-content">
           {activePage === 'dashboard' && (

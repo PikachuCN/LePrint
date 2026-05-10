@@ -30,7 +30,7 @@ import {
   IconUnlock,
 } from '@arco-design/web-react/icon';
 import type { CSSProperties } from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   createPrintJob,
   generateTemplate,
@@ -50,7 +50,8 @@ import {
 import type { LabelTemplate, PrinterCapabilities, PrinterInfo } from '../api/types';
 
 const { Paragraph, Text } = Typography;
-const canvasWidthPx = 560;
+const defaultCanvasWidthPx = 560;
+const canvasPaddingPx = 24;
 const minComponentSizeMm = 2;
 const defaultColor = '#000000';
 const defaultBackground = '#ffffff';
@@ -99,6 +100,7 @@ export function TemplateEditor() {
   const [printerName, setPrinterName] = useState('');
   const [printerCapabilities, setPrinterCapabilities] = useState<PrinterCapabilities | null>(null);
   const [selectedPaperId, setSelectedPaperId] = useState(defaultPaper.id);
+  const [canvasViewportWidth, setCanvasViewportWidth] = useState(defaultCanvasWidthPx);
   const [testData, setTestData] = useState(
     JSON.stringify(
       {
@@ -112,6 +114,7 @@ export function TemplateEditor() {
   );
 
   const activeTemplate = templates.find((template) => template.id === activeTemplateId);
+  const canvasWrapRef = useRef<HTMLDivElement | null>(null);
   const fallbackPaper = useMemo(
     () => createFallbackPaper(activeTemplate?.size.widthMm ?? 50, activeTemplate?.size.heightMm ?? 30),
     [activeTemplate],
@@ -133,13 +136,15 @@ export function TemplateEditor() {
     if (!activeTemplate) {
       return null;
     }
-    const mmToPx = canvasWidthPx / activeTemplate.size.widthMm;
+    const availableWidth = Math.max(240, canvasViewportWidth - canvasPaddingPx);
+    const widthPx = Math.min(defaultCanvasWidthPx, availableWidth);
+    const mmToPx = widthPx / activeTemplate.size.widthMm;
     return {
-      widthPx: canvasWidthPx,
+      widthPx,
       heightPx: activeTemplate.size.heightMm * mmToPx,
       mmToPx,
     };
-  }, [activeTemplate]);
+  }, [activeTemplate, canvasViewportWidth]);
 
   useEffect(() => {
     void loadTemplates();
@@ -157,6 +162,22 @@ export function TemplateEditor() {
       setSelectedComponentId(components[0]?.id ?? '');
     }
   }, [components, selectedComponentId]);
+
+  useLayoutEffect(() => {
+    if (!canvasWrapRef.current) {
+      return undefined;
+    }
+    const element = canvasWrapRef.current;
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width;
+      if (width && Number.isFinite(width)) {
+        setCanvasViewportWidth(width);
+      }
+    });
+    observer.observe(element);
+    setCanvasViewportWidth(element.clientWidth);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     if (!printerName) {
@@ -741,7 +762,7 @@ export function TemplateEditor() {
           </Space>
           <Spin loading={loadingTemplates}>
             {activeTemplate && canvasMetrics ? (
-              <div className="editor-canvas-wrap">
+              <div className="editor-canvas-wrap" ref={canvasWrapRef}>
                 <div
                   className="editor-label-canvas"
                   ref={canvasRef}

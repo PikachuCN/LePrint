@@ -108,6 +108,7 @@ body {
 
 .editor-panel {
   margin-bottom: 16px;
+  overflow: hidden;
 }
 
 .editor-component-active {
@@ -146,6 +147,7 @@ body {
   position: relative;
   box-sizing: border-box;
   flex: none;
+  max-width: 100%;
   border: 2px solid #1d2129;
   background:
     linear-gradient(#e5e8ef 1px, transparent 1px),
