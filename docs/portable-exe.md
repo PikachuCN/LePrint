@@ -1,0 +1,77 @@
+# 便携式单文件 exe 策略
+
+项目最终主交付物必须是：
+
+```text
+dist/label-print-server.exe
+```
+
+该文件必须可以直接复制到 Windows 机器后双击运行，不要求用户先安装本软件。
+
+## 构建策略
+
+第一阶段构建脚本为：
+
+```powershell
+./scripts/build-portable.ps1
+```
+
+脚本职责：
+
+1. 清理旧 `dist/` 产物。
+2. 安装前端依赖。
+3. 构建 Vite 前端资源。
+4. 构建 Tauri release exe。
+5. 使用 `pnpm tauri build --no-bundle` 避免把安装包作为主产物。
+6. 复制 release exe 到 `dist/label-print-server.exe`。
+7. 生成 SHA256 校验文件。
+
+## 单文件资源原则
+
+最终 exe 必须包含：
+
+- Tauri 主程序
+- Rust 本地 API 服务
+- 前端 UI 静态资源
+- 默认模板
+- Demo 页面静态资源
+- API 文档或内置接入说明
+- WebView2 Runtime 检测逻辑
+- WebView2 Runtime 自动安装引导逻辑
+
+运行时不得要求用户手动复制模板、Demo、配置或前端资源到 exe 旁边。
+
+## 用户数据目录
+
+运行期间允许写入用户目录：
+
+```text
+%APPDATA%/LabelPrintServer/
+%APPDATA%/LabelPrintServer/logs/
+%APPDATA%/LabelPrintServer/data/label_print.db
+%APPDATA%/LabelPrintServer/certs/
+%TEMP%/LabelPrintServer/
+```
+
+不得默认写入 `Program Files`。
+
+## WebView2 Runtime
+
+Tauri 在 Windows 上需要 WebView2 Runtime。由于本项目主交付物不是安装包，不能依赖安装器安装 WebView2。
+
+后续必须实现：
+
+1. 在 Rust 启动最早阶段检测 WebView2 Runtime。
+2. 检测必须发生在创建 Tauri WebView 窗口之前。
+3. 已安装则正常启动。
+4. 未安装则提供中文提示并启动 Evergreen Bootstrapper 安装。
+5. 安装失败返回 `WEBVIEW2_INSTALL_FAILED` 并写入中文日志。
+
+第一版优先 Evergreen Bootstrapper，不默认携带 Fixed Runtime 目录。
+
+## 禁止事项
+
+- 不把 NSIS/MSI 作为最终主交付物。
+- 不把前端静态文件散落在 exe 旁边。
+- 不依赖 sidecar 可执行文件承担主功能。
+- 不默认分发完整 WebView2 Fixed Runtime 外部目录。

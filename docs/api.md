@@ -1,0 +1,97 @@
+# API 文档初稿
+
+基础地址：
+
+```text
+http://127.0.0.1:17888/api/v1
+```
+
+HTTPS、WSS、Token 鉴权和远程访问会在后续里程碑中实现。默认仅监听 `127.0.0.1`。
+
+## 统一错误响应
+
+```json
+{
+  "ok": false,
+  "error": {
+    "code": "INTERNAL_ERROR",
+    "message": "服务内部错误",
+    "details": {}
+  }
+}
+```
+
+## GET /health
+
+用于检查本地服务是否已经启动。
+
+请求示例：
+
+```http
+GET /api/v1/health HTTP/1.1
+Host: 127.0.0.1:17888
+```
+
+响应示例：
+
+```json
+{
+  "ok": true,
+  "version": "0.1.0",
+  "app": "label-print-server",
+  "serverTime": "2026-05-10T12:00:00Z"
+}
+```
+
+字段说明：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `ok` | boolean | 服务是否可用 |
+| `version` | string | 当前程序版本 |
+| `app` | string | 应用标识 |
+| `serverTime` | string | 服务端当前时间 |
+
+## 后续 API 规划
+
+后续将补充：
+
+- `GET /service/info`
+- `GET /printers`
+- `GET /printers/{printerName}/capabilities`
+- `POST /printers/{printerName}/papers/custom`
+- `GET /templates`
+- `POST /templates`
+- `POST /templates/preview`
+- `POST /print/jobs`
+- `GET /print/jobs/{jobId}`
+- `DELETE /print/jobs/{jobId}`
+- `GET /print/history`
+- `WS /api/v1/events`
+- `POST /ai/templates/generate`
+
+## 错误码初稿
+
+| 错误码 | 含义 |
+| --- | --- |
+| `SERVICE_NOT_READY` | 服务尚未准备完成 |
+| `UNAUTHORIZED` | Token 缺失或无效 |
+| `FORBIDDEN_ORIGIN` | 来源不在允许列表中 |
+| `INVALID_TEMPLATE` | 模板结构或内容无效 |
+| `INVALID_DATA` | 打印数据无效 |
+| `TEMPLATE_NOT_FOUND` | 未找到模板 |
+| `PRINTER_NOT_FOUND` | 未找到打印机 |
+| `PRINTER_OFFLINE` | 打印机离线 |
+| `PAPER_NOT_SUPPORTED` | 纸张不受支持 |
+| `CUSTOM_PAPER_FAILED` | 自定义纸张创建失败 |
+| `WEBVIEW2_NOT_FOUND` | 未检测到 WebView2 Runtime |
+| `WEBVIEW2_INSTALL_FAILED` | WebView2 Runtime 安装失败 |
+| `RENDER_TIMEOUT` | 渲染超时 |
+| `WEBVIEW_CAPTURE_FAILED` | WebView2 捕获位图失败 |
+| `BITMAP_PROCESS_FAILED` | 位图处理失败 |
+| `GDI_START_DOC_FAILED` | GDI StartDoc 失败 |
+| `GDI_START_PAGE_FAILED` | GDI StartPage 失败 |
+| `GDI_DRAW_FAILED` | GDI 绘制失败 |
+| `GDI_END_DOC_FAILED` | GDI EndDoc 失败 |
+| `JOB_CANCELLED` | 打印任务已取消 |
+| `INTERNAL_ERROR` | 内部错误 |

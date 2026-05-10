@@ -1,0 +1,10 @@
+pub mod ai;
+pub mod embedded_demo;
+pub mod health;
+pub mod history;
+pub mod print_jobs;
+pub mod printers;
+pub mod routes;
+pub mod service;
+pub mod templates;
+pub mod websocket;

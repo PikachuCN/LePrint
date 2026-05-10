@@ -1,0 +1,218 @@
+# 开发任务与里程碑
+
+## 当前检查记录
+
+- 2026-05-10：项目初始化中，首次检查将在依赖安装和基础文件写入后执行。
+- 2026-05-10：`pnpm install`、`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` 已执行通过。
+- 2026-05-10：`cargo test --manifest-path src-tauri/Cargo.toml` 在当前 Windows 环境被系统策略阻止运行新编译的未签名 exe，第三方 `webview2-com-sys` / `tauri-runtime` build script 启动时报“拒绝访问”。使用临时 `rustc` 探针也复现相同拒绝访问，因此记录为本机执行策略问题，非项目源码错误。
+
+## Milestone 1：仓库与规范
+
+- [x] 初始化 Git 仓库。
+- [x] 创建 `AGENTS.md`。
+- [x] 创建 `README.md`。
+- [x] 创建 `TASKS.md`。
+- [x] 写入中文开发规范。
+- [x] 建立基础目录结构。
+- [ ] 完成第一次提交。
+
+提交：`chore: initialize repository and chinese agents guide`
+
+## Milestone 2：Tauri + React + Arco 骨架
+
+- [x] 初始化 Tauri v2。
+- [x] 初始化 React + TypeScript + Vite。
+- [x] 安装 Arco Design。
+- [x] 创建基础页面。
+- [ ] 创建完整系统托盘菜单。
+- [x] 创建单实例逻辑。
+- [x] UI 文案中文。
+
+提交：`feat(app): add tauri react arco application shell`
+
+## Milestone 3：单文件 exe 构建基础
+
+- [x] 创建 `scripts/build-portable.ps1`。
+- [x] 以 `dist/label-print-server.exe` 为主输出目标。
+- [x] 不把安装包作为主产物。
+- [x] 创建 `docs/portable-exe.md`。
+
+提交：`feat(build): add portable single exe build`
+
+## Milestone 4：WebView2 Runtime 检测
+
+- [ ] 启动最早阶段检测 WebView2。
+- [ ] 缺失时提示并尝试自动安装。
+- [ ] 安装失败给出中文错误。
+- [ ] 日志记录检测结果。
+
+提交：`feat(runtime): detect and bootstrap webview2 runtime`
+
+## Milestone 5：本地 API 服务
+
+- [x] 使用 Axum 启动 HTTP API。
+- [x] 默认监听 `127.0.0.1:17888`。
+- [x] 添加 `/api/v1/health`。
+- [ ] 添加 `/api/v1/service/info`。
+- [x] 添加基础 CORS。
+- [ ] 添加 Token 验证框架。
+- [ ] 添加 WebSocket 事件框架。
+
+提交：`feat(api): add local service health endpoints`
+
+## Milestone 6：配置、存储、日志
+
+- [ ] 便携模式路径管理。
+- [ ] 配置文件读写。
+- [ ] SQLite 初始化。
+- [ ] migrations。
+- [ ] tracing 日志。
+- [ ] 日志路径写入用户数据目录。
+
+提交：`feat(storage): add portable config database and logging`
+
+## Milestone 7：打印机能力
+
+- [ ] 枚举 Windows 打印机。
+- [ ] 获取默认打印机。
+- [ ] 获取驱动名、端口、状态。
+- [ ] 获取纸张列表。
+- [ ] 获取 DPI。
+- [ ] 获取可打印区域。
+- [ ] API 返回打印机能力。
+
+提交：`feat(printer): list windows printers and capabilities`
+
+## Milestone 8：模板 Schema 和 CRUD
+
+- [ ] 实现模板 Rust 结构体。
+- [ ] 实现 schema 校验。
+- [ ] 实现模板 CRUD API。
+- [ ] SQLite 存储模板。
+- [ ] 导入导出模板。
+- [ ] 内置固定资产模板。
+
+提交：`feat(template): add template schema and crud api`
+
+## Milestone 9：HTML 渲染与预览
+
+- [ ] 结构化模板转 HTML。
+- [ ] HTML 模板变量合并。
+- [ ] 二维码。
+- [ ] 条形码。
+- [ ] 自动缩放字体。
+- [ ] 文本样式、边框、底纹。
+- [ ] 预览 API 返回 PNG dataUrl。
+
+提交：`feat(render): add html template preview renderer`
+
+## Milestone 10：WebView2 位图捕获
+
+- [ ] 隐藏 WebView2 渲染。
+- [ ] 固定视口尺寸。
+- [ ] 等待资源加载完成。
+- [ ] 捕获 PNG。
+- [ ] 转 RGBA 位图。
+- [ ] 支持渲染超时。
+- [ ] 支持导出最终打印 PNG。
+
+提交：`feat(render): capture bitmap from hidden webview2`
+
+## Milestone 11：位图处理
+
+- [ ] rotate。
+- [ ] mirrorX。
+- [ ] mirrorY。
+- [ ] scaleX。
+- [ ] scaleY。
+- [ ] offsetXmm。
+- [ ] offsetYmm。
+- [ ] crop。
+- [ ] debug grid。
+
+提交：`feat(bitmap): add print bitmap transformations`
+
+## Milestone 12：Windows GDI 打印
+
+- [ ] 实现 Windows GDI 打印。
+- [ ] 支持指定打印机。
+- [ ] 支持副本数量。
+- [ ] 支持纸张大小。
+- [ ] 支持 Microsoft Print to PDF。
+- [ ] 支持真实打印机。
+- [ ] 错误码完整。
+
+提交：`feat(print): print rendered bitmap with windows gdi`
+
+## Milestone 13：批量打印、进度、历史
+
+- [ ] 批量数据打印。
+- [ ] 打印任务队列。
+- [ ] 渲染限流。
+- [ ] WebSocket 推送进度。
+- [ ] 历史记录。
+- [ ] 重打。
+- [ ] 取消任务。
+
+提交：`feat(print): add batch jobs progress and history`
+
+## Milestone 14：模板编辑器
+
+- [ ] Arco 模板列表。
+- [ ] 模板编辑器。
+- [ ] 组件拖动。
+- [ ] 大小调整。
+- [ ] 磁力对齐。
+- [ ] 属性面板。
+- [ ] 测试数据。
+- [ ] 预览。
+- [ ] 测试打印。
+
+提交：`feat(ui): add visual label template editor`
+
+## Milestone 15：调试与校准
+
+- [ ] DebugPrint 页面。
+- [ ] 网格显示。
+- [ ] 可打印区域显示。
+- [ ] 校准页。
+- [ ] 打印机 + 纸张维度保存校准参数。
+- [ ] 导出预览 PNG 和最终打印 PNG。
+
+提交：`feat(debug): add print calibration tools`
+
+## Milestone 16：Demo 与文档
+
+- [ ] `docs/api.md` 完整。
+- [ ] `docs/demo-integration.md` 完整。
+- [ ] `demo/index.html` 完整。
+- [ ] 内置 `/demo` 路由。
+- [ ] JS SDK 示例。
+- [ ] OpenAPI JSON 或简化版接口描述。
+
+提交：`docs: add api documentation and embedded demo`
+
+## Milestone 17：AI 模板生成
+
+- [ ] AI 生成模板 API。
+- [ ] mock 生成器。
+- [ ] 可配置 OpenAI-compatible provider。
+- [ ] UI 生成入口。
+- [ ] schema 校验。
+- [ ] 生成后进入模板编辑器。
+
+提交：`feat(ai): generate label templates from requirements`
+
+## Milestone 18：最终便携 exe 验收
+
+- [ ] `dist/label-print-server.exe` 可独立运行。
+- [ ] 不依赖外部模板文件。
+- [ ] 不依赖外部 demo 文件。
+- [ ] 首次启动创建用户数据目录。
+- [ ] WebView2 缺失时有检测和安装引导。
+- [ ] API 服务正常。
+- [ ] UI 正常。
+- [ ] Demo 正常。
+- [ ] 打印正常。
+
+提交：`feat(release): produce portable single executable`
