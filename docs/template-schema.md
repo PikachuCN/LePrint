@@ -72,6 +72,16 @@ px = mm / 25.4 * dpi
 
 当前 Rust Schema 已支持 `text`、`qrcode`、`barcode`、`rect`，后续会继续补充图片、线条和 HTML 片段。
 
+所有结构化组件都支持以下通用字段：
+
+- `id`：组件唯一标识。
+- `xMm`、`yMm`、`widthMm`、`heightMm`：毫米坐标和尺寸。
+- `name`：可选显示名称。
+- `rotate`：组件旋转角度。
+- `visible`：是否参与预览和打印。
+- `zIndex`：编辑器层级标记。
+- `locked`：编辑器锁定状态；渲染和打印会忽略该字段。
+
 ### text
 
 ```json

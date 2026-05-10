@@ -148,5 +148,6 @@ fn base(id: &str, x_mm: f64, y_mm: f64, width_mm: f64, height_mm: f64) -> Compon
         rotate: None,
         visible: None,
         z_index: None,
+        locked: None,
     }
 }

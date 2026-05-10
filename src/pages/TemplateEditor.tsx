@@ -1,6 +1,7 @@
 import {
   Button,
   Card,
+  Checkbox,
   Descriptions,
   Empty,
   Grid,
@@ -11,10 +12,23 @@ import {
   Select,
   Space,
   Spin,
+  Tabs,
   Tag,
   Typography,
 } from '@arco-design/web-react';
-import { IconEye, IconPrinter, IconRobot, IconSave } from '@arco-design/web-react/icon';
+import {
+  IconArrowDown,
+  IconArrowUp,
+  IconCopy,
+  IconDelete,
+  IconEye,
+  IconLock,
+  IconPlus,
+  IconPrinter,
+  IconRobot,
+  IconSave,
+  IconUnlock,
+} from '@arco-design/web-react/icon';
 import type { CSSProperties } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -29,6 +43,12 @@ import type { LabelTemplate } from '../api/types';
 const { Paragraph, Text } = Typography;
 const canvasWidthPx = 560;
 const minComponentSizeMm = 2;
+const defaultColor = '#000000';
+const defaultBackground = '#ffffff';
+
+type ComponentType = 'text' | 'qrcode' | 'barcode' | 'rect';
+type ResizeHandle = 'east' | 'south' | 'southEast';
+type GeometryField = 'xMm' | 'yMm' | 'widthMm' | 'heightMm';
 
 interface EditorComponent {
   id: string;
@@ -37,17 +57,24 @@ interface EditorComponent {
   yMm: number;
   widthMm: number;
   heightMm: number;
+  name?: string;
+  rotate?: number;
+  visible?: boolean;
+  zIndex?: number;
   text?: string;
   binding?: string;
+  value?: string;
+  style?: Record<string, unknown>;
+  locked: boolean;
+  raw: Record<string, unknown>;
+  index: number;
 }
-
-type ResizeHandle = 'east' | 'south' | 'southEast';
-type GeometryField = 'xMm' | 'yMm' | 'widthMm' | 'heightMm';
 
 export function TemplateEditor() {
   const [templates, setTemplates] = useState<LabelTemplate[]>([]);
   const [activeTemplateId, setActiveTemplateId] = useState('');
   const [selectedComponentId, setSelectedComponentId] = useState('');
+  const [clipboardComponent, setClipboardComponent] = useState<Record<string, unknown> | null>(null);
   const [dirty, setDirty] = useState(false);
   const [previewUrl, setPreviewUrl] = useState('');
   const [loadingTemplates, setLoadingTemplates] = useState(false);
@@ -70,7 +97,10 @@ export function TemplateEditor() {
   );
 
   const activeTemplate = templates.find((template) => template.id === activeTemplateId);
-  const components = useMemo(() => activeTemplate?.components.map(normalizeComponent) ?? [], [activeTemplate]);
+  const components = useMemo(
+    () => activeTemplate?.components.map((component, index) => normalizeComponent(component, index)) ?? [],
+    [activeTemplate],
+  );
   const selectedComponent = components.find((component) => component.id === selectedComponentId);
   const canvasMetrics = useMemo(() => {
     if (!activeTemplate) {
@@ -126,7 +156,7 @@ export function TemplateEditor() {
       };
       await saveTemplate(template);
       setDirty(false);
-      Message.success('模板布局已保存');
+      Message.success('模板已保存');
       await loadTemplates();
       setActiveTemplateId(template.id);
     } catch (error) {
@@ -176,6 +206,10 @@ export function TemplateEditor() {
 
     setLoadingPreview(true);
     try {
+      if (dirty) {
+        await saveTemplate({ ...activeTemplate, updatedAt: new Date().toISOString() });
+        setDirty(false);
+      }
       const response = await previewTemplate({
         templateId: activeTemplate.id,
         data,
@@ -209,6 +243,10 @@ export function TemplateEditor() {
 
     setPrintingTest(true);
     try {
+      if (dirty) {
+        await saveTemplate({ ...activeTemplate, updatedAt: new Date().toISOString() });
+        setDirty(false);
+      }
       const job = await createPrintJob({
         printerName,
         templateId: activeTemplate.id,
@@ -234,59 +272,144 @@ export function TemplateEditor() {
     }
   }
 
-  function moveComponent(componentId: string, nextXmm: number, nextYmm: number) {
+  function updateActiveTemplate(updater: (template: LabelTemplate) => LabelTemplate) {
     if (!activeTemplate) {
       return;
     }
-    const nextTemplate = {
-      ...activeTemplate,
-      components: activeTemplate.components.map((component) => {
-        if (component.id !== componentId) {
-          return component;
-        }
-        return {
-          ...component,
-          xMm: roundMm(nextXmm),
-          yMm: roundMm(nextYmm),
-        };
-      }),
-    };
-
+    const nextTemplate = updater(activeTemplate);
     setTemplates((current) =>
       current.map((template) => (template.id === nextTemplate.id ? nextTemplate : template)),
     );
     setDirty(true);
+  }
+
+  function updateTemplateField(path: string, value: unknown) {
+    updateActiveTemplate((template) => setTemplateNestedValue(template, path, value));
+  }
+
+  function updateComponent(componentId: string, updater: (component: Record<string, unknown>) => Record<string, unknown>) {
+    updateActiveTemplate((template) => ({
+      ...template,
+      components: template.components.map((component) =>
+        String(component.id) === componentId ? updater(component) : component,
+      ),
+    }));
+  }
+
+  function addComponent(type: ComponentType) {
+    if (!activeTemplate) {
+      Message.warning('请先选择模板');
+      return;
+    }
+    const component = createComponent(type, activeTemplate);
+    updateActiveTemplate((template) => ({
+      ...template,
+      components: [...template.components, component],
+    }));
+    setSelectedComponentId(String(component.id));
+  }
+
+  function copySelectedComponent() {
+    if (!selectedComponent) {
+      Message.warning('请先选择组件');
+      return;
+    }
+    setClipboardComponent(cloneRecord(selectedComponent.raw));
+    Message.success('组件已复制');
+  }
+
+  function pasteComponent() {
+    if (!activeTemplate || !clipboardComponent) {
+      Message.warning('请先复制组件');
+      return;
+    }
+    const component = cloneRecord(clipboardComponent);
+    const type = componentType(component.type);
+    const id = nextComponentId(type);
+    component.id = id;
+    component.xMm = roundMm(clamp(numberValue(component.xMm) + 2, 0, activeTemplate.size.widthMm - numberValue(component.widthMm)));
+    component.yMm = roundMm(clamp(numberValue(component.yMm) + 2, 0, activeTemplate.size.heightMm - numberValue(component.heightMm)));
+    component.zIndex = activeTemplate.components.length;
+    updateActiveTemplate((template) => ({
+      ...template,
+      components: [...template.components, component],
+    }));
+    setSelectedComponentId(id);
+  }
+
+  function deleteSelectedComponent() {
+    if (!selectedComponent) {
+      Message.warning('请先选择组件');
+      return;
+    }
+    updateActiveTemplate((template) => ({
+      ...template,
+      components: template.components.filter((component) => String(component.id) !== selectedComponent.id),
+    }));
+    Message.success('组件已删除');
+  }
+
+  function moveLayer(direction: 'up' | 'down' | 'top' | 'bottom') {
+    if (!selectedComponent) {
+      Message.warning('请先选择组件');
+      return;
+    }
+    updateActiveTemplate((template) => {
+      const components = [...template.components];
+      const index = components.findIndex((component) => String(component.id) === selectedComponent.id);
+      if (index < 0) {
+        return template;
+      }
+      const [component] = components.splice(index, 1);
+      const targetIndex = layerTargetIndex(direction, index, components.length);
+      components.splice(targetIndex, 0, component);
+      return {
+        ...template,
+        components: components.map((item, itemIndex) => ({ ...item, zIndex: itemIndex })),
+      };
+    });
+  }
+
+  function toggleSelectedLock() {
+    if (!selectedComponent) {
+      Message.warning('请先选择组件');
+      return;
+    }
+    updateComponent(selectedComponent.id, (component) => ({
+      ...component,
+      locked: !booleanValue(component.locked),
+    }));
+  }
+
+  function moveComponent(componentId: string, nextXmm: number, nextYmm: number) {
+    const component = components.find((item) => item.id === componentId);
+    if (!component || component.locked) {
+      return;
+    }
+    updateComponent(componentId, (rawComponent) => ({
+      ...rawComponent,
+      xMm: roundMm(nextXmm),
+      yMm: roundMm(nextYmm),
+    }));
   }
 
   function resizeComponent(componentId: string, nextWidthMm: number, nextHeightMm: number) {
     if (!activeTemplate) {
       return;
     }
-
-    const nextTemplate = {
-      ...activeTemplate,
-      components: activeTemplate.components.map((rawComponent) => {
-        const component = normalizeComponent(rawComponent);
-        if (component.id !== componentId) {
-          return rawComponent;
-        }
-
-        return {
-          ...rawComponent,
-          widthMm: roundMm(clamp(nextWidthMm, minComponentSizeMm, activeTemplate.size.widthMm - component.xMm)),
-          heightMm: roundMm(clamp(nextHeightMm, minComponentSizeMm, activeTemplate.size.heightMm - component.yMm)),
-        };
-      }),
-    };
-
-    setTemplates((current) =>
-      current.map((template) => (template.id === nextTemplate.id ? nextTemplate : template)),
-    );
-    setDirty(true);
+    const component = components.find((item) => item.id === componentId);
+    if (!component || component.locked) {
+      return;
+    }
+    updateComponent(componentId, (rawComponent) => ({
+      ...rawComponent,
+      widthMm: roundMm(clamp(nextWidthMm, minComponentSizeMm, activeTemplate.size.widthMm - component.xMm)),
+      heightMm: roundMm(clamp(nextHeightMm, minComponentSizeMm, activeTemplate.size.heightMm - component.yMm)),
+    }));
   }
 
   function updateSelectedComponentGeometry(field: GeometryField, value: unknown) {
-    if (!activeTemplate || !selectedComponent) {
+    if (!activeTemplate || !selectedComponent || selectedComponent.locked) {
       return;
     }
     const nextValue = Number(value);
@@ -302,7 +425,6 @@ export function TemplateEditor() {
       );
       return;
     }
-
     if (field === 'yMm') {
       moveComponent(
         selectedComponent.id,
@@ -311,17 +433,22 @@ export function TemplateEditor() {
       );
       return;
     }
-
     if (field === 'widthMm') {
       resizeComponent(selectedComponent.id, nextValue, selectedComponent.heightMm);
       return;
     }
-
     resizeComponent(selectedComponent.id, selectedComponent.widthMm, nextValue);
   }
 
+  function updateSelectedComponentField(path: string, value: unknown) {
+    if (!selectedComponent) {
+      return;
+    }
+    updateComponent(selectedComponent.id, (component) => setNestedValue(component, path, normalizeEmpty(value)));
+  }
+
   function startDrag(component: EditorComponent, event: React.PointerEvent<HTMLElement>) {
-    if (!activeTemplate || !canvasMetrics || !canvasRef.current) {
+    if (!activeTemplate || !canvasMetrics || !canvasRef.current || component.locked) {
       return;
     }
 
@@ -364,7 +491,7 @@ export function TemplateEditor() {
     handle: ResizeHandle,
     event: React.PointerEvent<HTMLElement>,
   ) {
-    if (!activeTemplate || !canvasMetrics) {
+    if (!activeTemplate || !canvasMetrics || component.locked) {
       return;
     }
 
@@ -423,6 +550,20 @@ export function TemplateEditor() {
                 </Select.Option>
               ))}
             </Select>
+            <Space wrap>
+              <Button icon={<IconPlus />} onClick={() => addComponent('text')}>
+                文本
+              </Button>
+              <Button icon={<IconPlus />} onClick={() => addComponent('qrcode')}>
+                二维码
+              </Button>
+              <Button icon={<IconPlus />} onClick={() => addComponent('barcode')}>
+                条形码
+              </Button>
+              <Button icon={<IconPlus />} onClick={() => addComponent('rect')}>
+                矩形
+              </Button>
+            </Space>
             <Button icon={<IconRobot />} loading={generating} onClick={generateAssetTemplate}>
               AI 生成固定资产模板
             </Button>
@@ -438,11 +579,17 @@ export function TemplateEditor() {
                   className={component.id === selectedComponentId ? 'editor-component-active' : ''}
                   onClick={() => setSelectedComponentId(component.id)}
                 >
-                  <Space>
-                    <Tag color={componentColor(component.type)}>
-                      {componentTypeName(component.type)}
-                    </Tag>
-                    <Text>{component.id}</Text>
+                  <Space direction="vertical" size={2} className="page-stack">
+                    <Space>
+                      <Tag color={componentColor(component.type)}>
+                        {component.index + 1}. {componentTypeName(component.type)}
+                      </Tag>
+                      {component.locked ? <Tag color="orangered">锁定</Tag> : null}
+                    </Space>
+                    <Text className="editor-list-title">{component.id}</Text>
+                    <Text type="secondary" className="editor-list-summary">
+                      {componentSummary(component)}
+                    </Text>
                   </Space>
                 </List.Item>
               )}
@@ -455,7 +602,19 @@ export function TemplateEditor() {
           title="标签画布"
           className="editor-panel"
           extra={
-            <Space>
+            <Space wrap>
+              <Button icon={<IconCopy />} disabled={!selectedComponent} onClick={copySelectedComponent}>
+                复制
+              </Button>
+              <Button icon={<IconCopy />} disabled={!clipboardComponent} onClick={pasteComponent}>
+                粘贴
+              </Button>
+              <Button icon={<IconDelete />} status="danger" disabled={!selectedComponent} onClick={deleteSelectedComponent}>
+                删除
+              </Button>
+              <Button icon={selectedComponent?.locked ? <IconUnlock /> : <IconLock />} disabled={!selectedComponent} onClick={toggleSelectedLock}>
+                {selectedComponent?.locked ? '解锁' : '锁定'}
+              </Button>
               <Button icon={<IconEye />} loading={loadingPreview} onClick={loadPreview}>
                 预览
               </Button>
@@ -463,11 +622,25 @@ export function TemplateEditor() {
                 测试打印
               </Button>
               <Button icon={<IconSave />} loading={savingLayout} disabled={!dirty} onClick={saveLayout}>
-                保存布局
+                保存
               </Button>
             </Space>
           }
         >
+          <Space wrap className="editor-toolbar">
+            <Button icon={<IconArrowUp />} disabled={!selectedComponent} onClick={() => moveLayer('up')}>
+              上移
+            </Button>
+            <Button icon={<IconArrowDown />} disabled={!selectedComponent} onClick={() => moveLayer('down')}>
+              下移
+            </Button>
+            <Button disabled={!selectedComponent} onClick={() => moveLayer('top')}>
+              置顶
+            </Button>
+            <Button disabled={!selectedComponent} onClick={() => moveLayer('bottom')}>
+              置底
+            </Button>
+          </Space>
           <Spin loading={loadingTemplates}>
             {activeTemplate && canvasMetrics ? (
               <div className="editor-canvas-wrap">
@@ -479,18 +652,22 @@ export function TemplateEditor() {
                   {components.map((component) => (
                     <div
                       key={component.id}
-                      className={
-                        component.id === selectedComponentId
-                          ? 'editor-component editor-component-selected'
-                          : 'editor-component'
-                      }
+                      className={[
+                        'editor-component',
+                        component.id === selectedComponentId ? 'editor-component-selected' : '',
+                        component.locked ? 'editor-component-locked' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
                       role="button"
                       tabIndex={0}
                       style={componentStyle(component, canvasMetrics.mmToPx)}
+                      onClick={() => setSelectedComponentId(component.id)}
                       onPointerDown={(event) => startDrag(component, event)}
                     >
                       <span className="editor-component-label">{componentLabel(component)}</span>
-                      {component.id === selectedComponentId ? (
+                      {component.locked ? <span className="editor-lock-badge">锁</span> : null}
+                      {component.id === selectedComponentId && !component.locked ? (
                         <>
                           <span
                             className="editor-resize-handle editor-resize-handle-east"
@@ -526,63 +703,39 @@ export function TemplateEditor() {
       </Grid.Col>
       <Grid.Col xs={24} lg={6}>
         <Card title="属性面板" className="editor-panel">
-          {selectedComponent && activeTemplate ? (
-            <Space direction="vertical" className="page-stack">
-              <Descriptions
-                size="small"
-                column={1}
-                data={[
-                  { label: '组件 ID', value: selectedComponent.id },
-                  { label: '类型', value: componentTypeName(selectedComponent.type) },
-                  { label: '绑定字段', value: textValue(selectedComponent.binding) },
-                ]}
-              />
-              <Grid.Row gutter={[8, 8]}>
-                <Grid.Col span={12}>
-                  <Text className="editor-field-label">X mm</Text>
-                  <InputNumber
-                    value={selectedComponent.xMm}
-                    min={0}
-                    max={activeTemplate.size.widthMm - selectedComponent.widthMm}
-                    precision={2}
-                    onChange={(value) => updateSelectedComponentGeometry('xMm', value)}
+          <Tabs defaultActiveTab="component">
+            <Tabs.TabPane key="component" title="组件">
+              {selectedComponent && activeTemplate ? (
+                <Space direction="vertical" className="page-stack">
+                  <Descriptions
+                    size="small"
+                    column={1}
+                    data={[
+                      { label: '类型', value: componentTypeName(selectedComponent.type) },
+                      { label: '层级', value: selectedComponent.index + 1 },
+                      { label: '状态', value: selectedComponent.locked ? '已锁定' : '可编辑' },
+                    ]}
                   />
-                </Grid.Col>
-                <Grid.Col span={12}>
-                  <Text className="editor-field-label">Y mm</Text>
-                  <InputNumber
-                    value={selectedComponent.yMm}
-                    min={0}
-                    max={activeTemplate.size.heightMm - selectedComponent.heightMm}
-                    precision={2}
-                    onChange={(value) => updateSelectedComponentGeometry('yMm', value)}
+                  <CommonComponentFields
+                    component={selectedComponent}
+                    activeTemplate={activeTemplate}
+                    updateGeometry={updateSelectedComponentGeometry}
+                    updateField={updateSelectedComponentField}
                   />
-                </Grid.Col>
-                <Grid.Col span={12}>
-                  <Text className="editor-field-label">宽度 mm</Text>
-                  <InputNumber
-                    value={selectedComponent.widthMm}
-                    min={minComponentSizeMm}
-                    max={activeTemplate.size.widthMm - selectedComponent.xMm}
-                    precision={2}
-                    onChange={(value) => updateSelectedComponentGeometry('widthMm', value)}
-                  />
-                </Grid.Col>
-                <Grid.Col span={12}>
-                  <Text className="editor-field-label">高度 mm</Text>
-                  <InputNumber
-                    value={selectedComponent.heightMm}
-                    min={minComponentSizeMm}
-                    max={activeTemplate.size.heightMm - selectedComponent.yMm}
-                    precision={2}
-                    onChange={(value) => updateSelectedComponentGeometry('heightMm', value)}
-                  />
-                </Grid.Col>
-              </Grid.Row>
-            </Space>
-          ) : (
-            <Empty description="请选择组件" />
-          )}
+                  <ComponentSpecificFields component={selectedComponent} updateField={updateSelectedComponentField} />
+                </Space>
+              ) : (
+                <Empty description="请选择组件" />
+              )}
+            </Tabs.TabPane>
+            <Tabs.TabPane key="template" title="模板">
+              {activeTemplate ? (
+                <TemplateFields template={activeTemplate} updateField={updateTemplateField} />
+              ) : (
+                <Empty description="请选择模板" />
+              )}
+            </Tabs.TabPane>
+          </Tabs>
         </Card>
         <Card title="测试数据" className="editor-panel">
           <Paragraph type="secondary">预览时会使用这份 JSON 数据绑定变量。</Paragraph>
@@ -600,6 +753,368 @@ export function TemplateEditor() {
         </Card>
       </Grid.Col>
     </Grid.Row>
+  );
+}
+
+interface CommonComponentFieldsProps {
+  component: EditorComponent;
+  activeTemplate: LabelTemplate;
+  updateGeometry: (field: GeometryField, value: unknown) => void;
+  updateField: (path: string, value: unknown) => void;
+}
+
+function CommonComponentFields({
+  component,
+  activeTemplate,
+  updateGeometry,
+  updateField,
+}: CommonComponentFieldsProps) {
+  return (
+    <>
+      <FieldLabel label="组件 ID">
+        <Input value={component.id} onChange={(value) => updateField('id', value)} />
+      </FieldLabel>
+      <FieldLabel label="名称">
+        <Input value={component.name ?? ''} placeholder="可选" onChange={(value) => updateField('name', value)} />
+      </FieldLabel>
+      <Grid.Row gutter={[8, 8]}>
+        <Grid.Col span={12}>
+          <FieldLabel label="X mm">
+            <InputNumber
+              value={component.xMm}
+              min={0}
+              max={activeTemplate.size.widthMm - component.widthMm}
+              precision={2}
+              disabled={component.locked}
+              onChange={(value) => updateGeometry('xMm', value)}
+            />
+          </FieldLabel>
+        </Grid.Col>
+        <Grid.Col span={12}>
+          <FieldLabel label="Y mm">
+            <InputNumber
+              value={component.yMm}
+              min={0}
+              max={activeTemplate.size.heightMm - component.heightMm}
+              precision={2}
+              disabled={component.locked}
+              onChange={(value) => updateGeometry('yMm', value)}
+            />
+          </FieldLabel>
+        </Grid.Col>
+        <Grid.Col span={12}>
+          <FieldLabel label="宽度 mm">
+            <InputNumber
+              value={component.widthMm}
+              min={minComponentSizeMm}
+              max={activeTemplate.size.widthMm - component.xMm}
+              precision={2}
+              disabled={component.locked}
+              onChange={(value) => updateGeometry('widthMm', value)}
+            />
+          </FieldLabel>
+        </Grid.Col>
+        <Grid.Col span={12}>
+          <FieldLabel label="高度 mm">
+            <InputNumber
+              value={component.heightMm}
+              min={minComponentSizeMm}
+              max={activeTemplate.size.heightMm - component.yMm}
+              precision={2}
+              disabled={component.locked}
+              onChange={(value) => updateGeometry('heightMm', value)}
+            />
+          </FieldLabel>
+        </Grid.Col>
+        <Grid.Col span={12}>
+          <FieldLabel label="旋转">
+            <InputNumber value={component.rotate ?? 0} min={0} max={360} onChange={(value) => updateField('rotate', value)} />
+          </FieldLabel>
+        </Grid.Col>
+        <Grid.Col span={12}>
+          <FieldLabel label="zIndex">
+            <InputNumber value={component.zIndex ?? component.index} onChange={(value) => updateField('zIndex', value)} />
+          </FieldLabel>
+        </Grid.Col>
+      </Grid.Row>
+      <Space wrap>
+        <Checkbox checked={component.visible !== false} onChange={(checked) => updateField('visible', checked)}>
+          可见
+        </Checkbox>
+        <Checkbox checked={component.locked} onChange={(checked) => updateField('locked', checked)}>
+          锁定
+        </Checkbox>
+      </Space>
+    </>
+  );
+}
+
+interface ComponentSpecificFieldsProps {
+  component: EditorComponent;
+  updateField: (path: string, value: unknown) => void;
+}
+
+function ComponentSpecificFields({ component, updateField }: ComponentSpecificFieldsProps) {
+  if (component.type === 'text') {
+    return <TextFields component={component} updateField={updateField} />;
+  }
+  if (component.type === 'qrcode') {
+    return <QrCodeFields component={component} updateField={updateField} />;
+  }
+  if (component.type === 'barcode') {
+    return <BarcodeFields component={component} updateField={updateField} />;
+  }
+  if (component.type === 'rect') {
+    return <RectFields component={component} updateField={updateField} />;
+  }
+  return <Empty description="暂不支持编辑该组件类型" />;
+}
+
+function TextFields({ component, updateField }: ComponentSpecificFieldsProps) {
+  const style = component.style ?? {};
+  return (
+    <>
+      <FieldLabel label="固定文本">
+        <Input.TextArea value={textInput(component.text)} autoSize={{ minRows: 2, maxRows: 4 }} onChange={(value) => updateField('text', value)} />
+      </FieldLabel>
+      <FieldLabel label="绑定字段">
+        <Input value={textInput(component.binding)} placeholder="assetCode" onChange={(value) => updateField('binding', value)} />
+      </FieldLabel>
+      <Grid.Row gutter={[8, 8]}>
+        <Grid.Col span={12}>
+          <FieldLabel label="字号 pt">
+            <InputNumber value={numberOr(style.fontSizePt, 9)} min={1} max={72} onChange={(value) => updateField('style.fontSizePt', value)} />
+          </FieldLabel>
+        </Grid.Col>
+        <Grid.Col span={12}>
+          <FieldLabel label="最小字号">
+            <InputNumber value={numberOr(style.minFontSizePt, 6)} min={1} max={72} onChange={(value) => updateField('style.minFontSizePt', value)} />
+          </FieldLabel>
+        </Grid.Col>
+        <Grid.Col span={12}>
+          <FieldLabel label="最大字号">
+            <InputNumber value={numberOr(style.maxFontSizePt, numberOr(style.fontSizePt, 9))} min={1} max={72} onChange={(value) => updateField('style.maxFontSizePt', value)} />
+          </FieldLabel>
+        </Grid.Col>
+        <Grid.Col span={12}>
+          <FieldLabel label="行高">
+            <InputNumber value={numberOr(style.lineHeight, 1.2)} min={0.5} max={3} precision={2} onChange={(value) => updateField('style.lineHeight', value)} />
+          </FieldLabel>
+        </Grid.Col>
+      </Grid.Row>
+      <Space wrap>
+        <Checkbox checked={booleanValue(style.autoFit)} onChange={(checked) => updateField('style.autoFit', checked)}>
+          自动缩放
+        </Checkbox>
+        <Checkbox checked={booleanValue(style.bold)} onChange={(checked) => updateField('style.bold', checked)}>
+          粗体
+        </Checkbox>
+        <Checkbox checked={booleanValue(style.italic)} onChange={(checked) => updateField('style.italic', checked)}>
+          斜体
+        </Checkbox>
+        <Checkbox checked={booleanValue(style.reverse)} onChange={(checked) => updateField('style.reverse', checked)}>
+          反黑
+        </Checkbox>
+        <Checkbox checked={booleanValue(style.multiline)} onChange={(checked) => updateField('style.multiline', checked)}>
+          多行
+        </Checkbox>
+      </Space>
+      <Grid.Row gutter={[8, 8]}>
+        <Grid.Col span={12}>
+          <FieldLabel label="水平对齐">
+            <Select value={stringOr(style.align, 'left')} onChange={(value) => updateField('style.align', value)}>
+              <Select.Option value="left">左对齐</Select.Option>
+              <Select.Option value="center">居中</Select.Option>
+              <Select.Option value="right">右对齐</Select.Option>
+            </Select>
+          </FieldLabel>
+        </Grid.Col>
+        <Grid.Col span={12}>
+          <FieldLabel label="垂直对齐">
+            <Select value={stringOr(style.verticalAlign, 'top')} onChange={(value) => updateField('style.verticalAlign', value)}>
+              <Select.Option value="top">顶部</Select.Option>
+              <Select.Option value="middle">居中</Select.Option>
+              <Select.Option value="bottom">底部</Select.Option>
+            </Select>
+          </FieldLabel>
+        </Grid.Col>
+      </Grid.Row>
+      <ColorField label="文字颜色" value={stringOr(style.color, defaultColor)} onChange={(value) => updateField('style.color', value)} />
+      <ColorField label="背景色" value={stringOr(style.background, '')} onChange={(value) => updateField('style.background', value)} />
+      <BorderFields basePath="style.border" border={recordOr(style.border)} updateField={updateField} />
+    </>
+  );
+}
+
+function QrCodeFields({ component, updateField }: ComponentSpecificFieldsProps) {
+  return (
+    <>
+      <FieldLabel label="固定值">
+        <Input.TextArea value={textInput(component.value)} autoSize={{ minRows: 2, maxRows: 4 }} onChange={(value) => updateField('value', value)} />
+      </FieldLabel>
+      <FieldLabel label="绑定字段">
+        <Input value={textInput(component.binding)} placeholder="assetCode" onChange={(value) => updateField('binding', value)} />
+      </FieldLabel>
+      <FieldLabel label="纠错等级">
+        <Select value={stringOr(component.raw.errorCorrection, 'M')} onChange={(value) => updateField('errorCorrection', value)}>
+          <Select.Option value="L">L</Select.Option>
+          <Select.Option value="M">M</Select.Option>
+          <Select.Option value="Q">Q</Select.Option>
+          <Select.Option value="H">H</Select.Option>
+        </Select>
+      </FieldLabel>
+    </>
+  );
+}
+
+function BarcodeFields({ component, updateField }: ComponentSpecificFieldsProps) {
+  return (
+    <>
+      <FieldLabel label="固定值">
+        <Input value={textInput(component.value)} onChange={(value) => updateField('value', value)} />
+      </FieldLabel>
+      <FieldLabel label="绑定字段">
+        <Input value={textInput(component.binding)} placeholder="assetCode" onChange={(value) => updateField('binding', value)} />
+      </FieldLabel>
+      <FieldLabel label="格式">
+        <Select value={stringOr(component.raw.format, 'CODE128')} onChange={(value) => updateField('format', value)}>
+          <Select.Option value="CODE128">CODE128</Select.Option>
+          <Select.Option value="EAN13">EAN13</Select.Option>
+          <Select.Option value="CODE39">CODE39</Select.Option>
+          <Select.Option value="ITF">ITF</Select.Option>
+          <Select.Option value="UPC">UPC</Select.Option>
+        </Select>
+      </FieldLabel>
+      <Checkbox checked={booleanValue(component.raw.showText)} onChange={(checked) => updateField('showText', checked)}>
+        显示文本
+      </Checkbox>
+    </>
+  );
+}
+
+function RectFields({ component, updateField }: ComponentSpecificFieldsProps) {
+  const style = component.style ?? {};
+  return (
+    <>
+      <ColorField label="背景色" value={stringOr(style.background, '')} onChange={(value) => updateField('style.background', value)} />
+      <BorderFields basePath="style.border" border={recordOr(style.border)} updateField={updateField} />
+    </>
+  );
+}
+
+interface TemplateFieldsProps {
+  template: LabelTemplate;
+  updateField: (path: string, value: unknown) => void;
+}
+
+function TemplateFields({ template, updateField }: TemplateFieldsProps) {
+  return (
+    <Space direction="vertical" className="page-stack">
+      <FieldLabel label="模板名称">
+        <Input value={template.name} onChange={(value) => updateField('name', value)} />
+      </FieldLabel>
+      <Grid.Row gutter={[8, 8]}>
+        <Grid.Col span={12}>
+          <FieldLabel label="宽度 mm">
+            <InputNumber value={template.size.widthMm} min={10} precision={2} onChange={(value) => updateField('size.widthMm', value)} />
+          </FieldLabel>
+        </Grid.Col>
+        <Grid.Col span={12}>
+          <FieldLabel label="高度 mm">
+            <InputNumber value={template.size.heightMm} min={10} precision={2} onChange={(value) => updateField('size.heightMm', value)} />
+          </FieldLabel>
+        </Grid.Col>
+      </Grid.Row>
+      <FieldLabel label="DPI">
+        <Select value={template.size.dpi} onChange={(value) => updateField('size.dpi', Number(value))}>
+          <Select.Option value={203}>203</Select.Option>
+          <Select.Option value={300}>300</Select.Option>
+          <Select.Option value={600}>600</Select.Option>
+        </Select>
+      </FieldLabel>
+      <FieldLabel label="整体旋转">
+        <Select value={template.layout.rotation ?? 0} onChange={(value) => updateField('layout.rotation', Number(value))}>
+          <Select.Option value={0}>0</Select.Option>
+          <Select.Option value={90}>90</Select.Option>
+          <Select.Option value={180}>180</Select.Option>
+          <Select.Option value={270}>270</Select.Option>
+        </Select>
+      </FieldLabel>
+      <Space wrap>
+        <Checkbox checked={template.layout.mirrorX ?? false} onChange={(checked) => updateField('layout.mirrorX', checked)}>
+          水平镜像
+        </Checkbox>
+        <Checkbox checked={template.layout.mirrorY ?? false} onChange={(checked) => updateField('layout.mirrorY', checked)}>
+          垂直镜像
+        </Checkbox>
+      </Space>
+    </Space>
+  );
+}
+
+interface FieldLabelProps {
+  label: string;
+  children: React.ReactNode;
+}
+
+function FieldLabel({ label, children }: FieldLabelProps) {
+  return (
+    <label className="editor-field-group">
+      <Text className="editor-field-label">{label}</Text>
+      {children}
+    </label>
+  );
+}
+
+interface ColorFieldProps {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}
+
+function ColorField({ label, value, onChange }: ColorFieldProps) {
+  return (
+    <FieldLabel label={label}>
+      <Space className="page-stack">
+        <input
+          className="editor-color-input"
+          type="color"
+          value={isHexColor(value) ? value : defaultBackground}
+          onChange={(event) => onChange(event.target.value)}
+        />
+        <Input value={value} placeholder="#000000" onChange={onChange} />
+      </Space>
+    </FieldLabel>
+  );
+}
+
+interface BorderFieldsProps {
+  basePath: string;
+  border: Record<string, unknown>;
+  updateField: (path: string, value: unknown) => void;
+}
+
+function BorderFields({ basePath, border, updateField }: BorderFieldsProps) {
+  return (
+    <>
+      <Grid.Row gutter={[8, 8]}>
+        <Grid.Col span={12}>
+          <FieldLabel label="边框宽度">
+            <InputNumber value={numberOr(border.widthPx, 0)} min={0} max={12} onChange={(value) => updateField(`${basePath}.widthPx`, value)} />
+          </FieldLabel>
+        </Grid.Col>
+        <Grid.Col span={12}>
+          <FieldLabel label="边框样式">
+            <Select value={stringOr(border.style, 'solid')} onChange={(value) => updateField(`${basePath}.style`, value)}>
+              <Select.Option value="solid">实线</Select.Option>
+              <Select.Option value="dashed">虚线</Select.Option>
+              <Select.Option value="dotted">点线</Select.Option>
+            </Select>
+          </FieldLabel>
+        </Grid.Col>
+      </Grid.Row>
+      <ColorField label="边框颜色" value={stringOr(border.color, defaultColor)} onChange={(value) => updateField(`${basePath}.color`, value)} />
+    </>
   );
 }
 
@@ -621,10 +1136,22 @@ function componentStyle(component: EditorComponent, mmToPx: number): CSSProperti
     top: component.yMm * mmToPx,
     width: component.widthMm * mmToPx,
     height: component.heightMm * mmToPx,
+    zIndex: component.zIndex ?? component.index,
+    transform: component.rotate ? `rotate(${component.rotate}deg)` : undefined,
+    display: component.visible === false ? 'none' : undefined,
   };
 }
 
 function componentLabel(component: EditorComponent) {
+  if (component.type === 'qrcode') {
+    return component.binding ? `二维码 {{${component.binding}}}` : '二维码';
+  }
+  if (component.type === 'barcode') {
+    return component.binding ? `条形码 {{${component.binding}}}` : '条形码';
+  }
+  if (component.type === 'rect') {
+    return '矩形';
+  }
   if (component.text) {
     return component.text;
   }
@@ -632,6 +1159,19 @@ function componentLabel(component: EditorComponent) {
     return `{{${component.binding}}}`;
   }
   return component.id || component.type || '组件';
+}
+
+function componentSummary(component: EditorComponent) {
+  if (component.text) {
+    return component.text;
+  }
+  if (component.binding) {
+    return `绑定：${component.binding}`;
+  }
+  if (component.value) {
+    return `固定值：${component.value}`;
+  }
+  return `${component.widthMm}mm x ${component.heightMm}mm`;
 }
 
 function componentTypeName(type: unknown) {
@@ -660,15 +1200,8 @@ function componentColor(type: unknown) {
   return colors[value] ?? 'gray';
 }
 
-function numberValue(value: unknown) {
-  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
-}
-
-function textValue(value: unknown) {
-  return typeof value === 'string' && value ? value : '未绑定';
-}
-
-function normalizeComponent(component: Record<string, unknown>): EditorComponent {
+function normalizeComponent(component: Record<string, unknown>, index: number): EditorComponent {
+  const style = recordOr(component.style);
   return {
     id: textValue(component.id) === '未绑定' ? 'component' : textValue(component.id),
     type: textValue(component.type) === '未绑定' ? 'unknown' : textValue(component.type),
@@ -676,9 +1209,179 @@ function normalizeComponent(component: Record<string, unknown>): EditorComponent
     yMm: numberValue(component.yMm),
     widthMm: numberValue(component.widthMm),
     heightMm: numberValue(component.heightMm),
-    text: typeof component.text === 'string' ? component.text : undefined,
-    binding: typeof component.binding === 'string' ? component.binding : undefined,
+    name: stringValue(component.name),
+    rotate: optionalNumber(component.rotate),
+    visible: typeof component.visible === 'boolean' ? component.visible : true,
+    zIndex: optionalNumber(component.zIndex),
+    text: stringValue(component.text),
+    binding: stringValue(component.binding),
+    value: stringValue(component.value),
+    style,
+    locked: booleanValue(component.locked),
+    raw: component,
+    index,
   };
+}
+
+function createComponent(type: ComponentType, template: LabelTemplate): Record<string, unknown> {
+  const id = nextComponentId(type);
+  const base = {
+    id,
+    type,
+    xMm: 2,
+    yMm: 2,
+    widthMm: Math.min(24, template.size.widthMm - 4),
+    heightMm: Math.min(8, template.size.heightMm - 4),
+    visible: true,
+    zIndex: template.components.length,
+  };
+  if (type === 'text') {
+    return {
+      ...base,
+      text: '新文本',
+      binding: '',
+      style: {
+        fontSizePt: 9,
+        autoFit: true,
+        bold: false,
+        italic: false,
+        reverse: false,
+        multiline: false,
+        align: 'left',
+        verticalAlign: 'top',
+        color: defaultColor,
+      },
+    };
+  }
+  if (type === 'qrcode') {
+    return {
+      ...base,
+      widthMm: 12,
+      heightMm: 12,
+      value: '',
+      binding: 'assetCode',
+      errorCorrection: 'M',
+    };
+  }
+  if (type === 'barcode') {
+    return {
+      ...base,
+      widthMm: Math.min(32, template.size.widthMm - 4),
+      heightMm: 8,
+      value: '',
+      binding: 'assetCode',
+      format: 'CODE128',
+      showText: true,
+    };
+  }
+  return {
+    ...base,
+    widthMm: Math.min(24, template.size.widthMm - 4),
+    heightMm: Math.min(10, template.size.heightMm - 4),
+    style: {
+      border: {
+        widthPx: 1,
+        color: defaultColor,
+        style: 'solid',
+      },
+    },
+  };
+}
+
+function nextComponentId(type: string) {
+  return `${componentType(type)}_${Date.now()}`;
+}
+
+function componentType(type: unknown): ComponentType {
+  if (type === 'qrcode' || type === 'barcode' || type === 'rect') {
+    return type;
+  }
+  return 'text';
+}
+
+function layerTargetIndex(direction: 'up' | 'down' | 'top' | 'bottom', index: number, lengthAfterRemove: number) {
+  if (direction === 'top') {
+    return lengthAfterRemove;
+  }
+  if (direction === 'bottom') {
+    return 0;
+  }
+  if (direction === 'up') {
+    return Math.min(index + 1, lengthAfterRemove);
+  }
+  return Math.max(index - 1, 0);
+}
+
+function setNestedValue(target: Record<string, unknown>, path: string, value: unknown): Record<string, unknown> {
+  const parts = path.split('.');
+  const next = cloneRecord(target);
+  let cursor: Record<string, unknown> = next;
+  for (const part of parts.slice(0, -1)) {
+    cursor[part] = recordOr(cursor[part]);
+    cursor = cursor[part] as Record<string, unknown>;
+  }
+  const last = parts[parts.length - 1];
+  if (value === undefined || value === '') {
+    delete cursor[last];
+  } else {
+    cursor[last] = value;
+  }
+  return next;
+}
+
+function setTemplateNestedValue(template: LabelTemplate, path: string, value: unknown): LabelTemplate {
+  const next = cloneRecord(template as unknown as Record<string, unknown>);
+  return setNestedValue(next, path, normalizeEmpty(value)) as unknown as LabelTemplate;
+}
+
+function cloneRecord(value: Record<string, unknown>) {
+  return JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
+}
+
+function recordOr(value: unknown): Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? { ...(value as Record<string, unknown>) }
+    : {};
+}
+
+function normalizeEmpty(value: unknown) {
+  return typeof value === 'string' && value.trim() === '' ? undefined : value;
+}
+
+function numberValue(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+}
+
+function optionalNumber(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function numberOr(value: unknown, fallback: number) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function booleanValue(value: unknown) {
+  return value === true;
+}
+
+function stringValue(value: unknown) {
+  return typeof value === 'string' && value ? value : undefined;
+}
+
+function stringOr(value: unknown, fallback: string) {
+  return typeof value === 'string' && value ? value : fallback;
+}
+
+function textValue(value: unknown) {
+  return typeof value === 'string' && value ? value : '未绑定';
+}
+
+function textInput(value: unknown) {
+  return typeof value === 'string' ? value : '';
+}
+
+function isHexColor(value: string) {
+  return /^#[0-9a-fA-F]{6}$/.test(value);
 }
 
 function clamp(value: number, min: number, max: number) {

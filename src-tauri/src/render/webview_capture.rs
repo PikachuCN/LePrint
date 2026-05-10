@@ -405,6 +405,7 @@ fn render_html_placeholder_bitmap(template: &LabelTemplate) -> Result<Bitmap, St
             rotate: None,
             visible: None,
             z_index: None,
+            locked: None,
         },
         "HTML 模板预览将在 WebView2 捕获里程碑接入",
         9.0,
@@ -899,6 +900,7 @@ impl GdiCanvas {
                 rotate: None,
                 visible: None,
                 z_index: None,
+                locked: None,
             };
             self.draw_text_box(
                 &text_base,

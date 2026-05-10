@@ -27,6 +27,7 @@
 - 2026-05-10：预览、导出最终 PNG 和打印任务渲染改为隐藏 WebView2 捕获链路，固定视口后等待 `window.__LABEL_READY__`，捕获 PNG 并转 RGBA 位图；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml`、`scripts/build-portable.ps1` 均已执行通过，已生成 `dist/label-print-server.exe`。
 - 2026-05-10：新增 OpenAI-compatible AI provider 本地配置、设置页入口和模板生成调用回退策略；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml`、`scripts/build-portable.ps1` 均已执行通过，已生成 `dist/label-print-server.exe`。
 - 2026-05-10：从 `dist/label-print-server.exe` 直接启动程序并完成自动验收：`/api/v1/health`、`/api/v1/service/info`、`/api/v1/printers`、`/api/v1/templates`、`/api/v1/ai/settings`、`/api/v1/openapi.json`、`/demo`、`/demo/js/label-print-client.js` 均返回正常；固定资产模板预览返回 `400x240` PNG dataUrl；已确认 `%APPDATA%/LabelPrintServer/` 下存在配置、日志和 SQLite 数据库。当前构建 SHA256：`99EC471FB7D8FE170D17AFEE59B1DA1278348D3E2D587DB7DC5BF77370300975`。
+- 2026-05-10：模板编辑器补齐新增组件、文本/二维码/条形码/矩形属性编辑、复制粘贴、删除、锁定、层级调整和模板属性编辑；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml`、`scripts/build-portable.ps1` 均已执行通过，已生成 `dist/label-print-server.exe`。
 
 ## Milestone 1：仓库与规范
 

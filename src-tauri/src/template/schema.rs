@@ -94,6 +94,7 @@ pub struct ComponentBase {
     pub rotate: Option<f64>,
     pub visible: Option<bool>,
     pub z_index: Option<i32>,
+    pub locked: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

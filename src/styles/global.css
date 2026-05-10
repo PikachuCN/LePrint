@@ -114,6 +114,26 @@ body {
   background: #f2f6ff;
 }
 
+.editor-list-title {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-list-summary {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-toolbar {
+  margin-bottom: 12px;
+}
+
 .editor-canvas-wrap {
   max-width: 100%;
   overflow: auto;
@@ -164,6 +184,12 @@ body {
   background: rgba(245, 63, 63, 0.08);
 }
 
+.editor-component-locked {
+  border-color: #86909c;
+  background: rgba(134, 144, 156, 0.12);
+  cursor: not-allowed;
+}
+
 .editor-component-label {
   max-width: 100%;
   padding: 2px 4px;
@@ -172,6 +198,18 @@ body {
   line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.editor-lock-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  padding: 1px 3px;
+  border-radius: 3px;
+  background: #4e5969;
+  color: #ffffff;
+  font-size: 10px;
+  line-height: 1.2;
 }
 
 .editor-resize-handle {
@@ -216,7 +254,25 @@ body {
   font-size: 12px;
 }
 
+.editor-field-group {
+  display: block;
+  width: 100%;
+}
+
+.editor-color-input {
+  width: 40px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid #c9cdd4;
+  border-radius: 4px;
+  background: transparent;
+}
+
 .editor-panel .arco-input-number {
+  width: 100%;
+}
+
+.editor-panel .arco-select {
   width: 100%;
 }
 
