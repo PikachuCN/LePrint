@@ -6,7 +6,7 @@ use crate::template::{
     variable,
 };
 
-use super::barcode;
+use super::{barcode, bitmap_ops::mm_to_px};
 
 pub fn build_label_html(
     template: &LabelTemplate,
@@ -28,18 +28,21 @@ fn build_structured_html(
     html.push_str("<!doctype html><html><head><meta charset=\"utf-8\" />");
     html.push_str("<style>");
     html.push_str(css_reset());
+    let width_px = mm_to_px(template.size.width_mm, template.size.dpi);
+    let height_px = mm_to_px(template.size.height_mm, template.size.dpi);
     html.push_str(&format!(
-        ".label-page{{position:relative;overflow:hidden;background:#fff;width:{}mm;height:{}mm;}}",
-        template.size.width_mm, template.size.height_mm
+        ".label-page{{position:relative;overflow:hidden;background:#fff;width:{width_px}px;height:{height_px}px;}}",
     ));
     if debug_grid {
-        html.push_str(".label-page{background-image:linear-gradient(to right,rgba(22,93,255,.18) 1px,transparent 1px),linear-gradient(to bottom,rgba(22,93,255,.18) 1px,transparent 1px),linear-gradient(to right,rgba(29,33,41,.24) 1px,transparent 1px),linear-gradient(to bottom,rgba(29,33,41,.24) 1px,transparent 1px);background-size:1mm 1mm,1mm 1mm,5mm 5mm,5mm 5mm;}");
+        let one_mm_px = mm_to_px(1.0, template.size.dpi);
+        let five_mm_px = mm_to_px(5.0, template.size.dpi);
+        html.push_str(&format!(".label-page{{background-image:linear-gradient(to right,rgba(22,93,255,.18) 1px,transparent 1px),linear-gradient(to bottom,rgba(22,93,255,.18) 1px,transparent 1px),linear-gradient(to right,rgba(29,33,41,.24) 1px,transparent 1px),linear-gradient(to bottom,rgba(29,33,41,.24) 1px,transparent 1px);background-size:{one_mm_px}px {one_mm_px}px,{one_mm_px}px {one_mm_px}px,{five_mm_px}px {five_mm_px}px,{five_mm_px}px {five_mm_px}px;}}"));
     }
     html.push_str("</style></head><body>");
     html.push_str("<div class=\"label-page\">");
 
     for component in &template.components {
-        html.push_str(&component_html(component, data)?);
+        html.push_str(&component_html(component, data, template.size.dpi)?);
     }
 
     html.push_str("</div>");
@@ -68,7 +71,7 @@ fn build_custom_html(template: &LabelTemplate, data: &Value) -> Result<String, S
     ))
 }
 
-fn component_html(component: &LabelComponent, data: &Value) -> Result<String, String> {
+fn component_html(component: &LabelComponent, data: &Value, dpi: u32) -> Result<String, String> {
     match component {
         LabelComponent::Text(component) => {
             let text = component
@@ -77,16 +80,22 @@ fn component_html(component: &LabelComponent, data: &Value) -> Result<String, St
                 .and_then(|binding| variable::resolve_binding(data, binding))
                 .or_else(|| component.text.clone())
                 .unwrap_or_default();
-            let mut style = base_style(&component.base);
+            let mut style = base_style(&component.base, dpi);
             if let Some(font_size) = component.style.font_size_pt {
-                style.push_str(&format!("font-size:{font_size}pt;"));
+                style.push_str(&format!("font-size:{}px;", pt_to_px(font_size, dpi)));
             }
             let auto_fit_attrs = if component.style.auto_fit.unwrap_or(false) {
-                let base_font_size = component.style.font_size_pt.unwrap_or(9.0);
-                let min_font_size = component.style.min_font_size_pt.unwrap_or(6.0);
-                let max_font_size = component.style.max_font_size_pt.unwrap_or(base_font_size);
+                let base_font_size = pt_to_px(component.style.font_size_pt.unwrap_or(9.0), dpi);
+                let min_font_size = pt_to_px(component.style.min_font_size_pt.unwrap_or(6.0), dpi);
+                let max_font_size = pt_to_px(
+                    component
+                        .style
+                        .max_font_size_pt
+                        .unwrap_or(component.style.font_size_pt.unwrap_or(9.0)),
+                    dpi,
+                );
                 format!(
-                    " data-auto-fit=\"true\" data-font-size-pt=\"{base_font_size}\" data-min-font-size-pt=\"{min_font_size}\" data-max-font-size-pt=\"{max_font_size}\""
+                    " data-auto-fit=\"true\" data-font-size-px=\"{base_font_size}\" data-min-font-size-px=\"{min_font_size}\" data-max-font-size-px=\"{max_font_size}\""
                 )
             } else {
                 String::new()
@@ -134,7 +143,7 @@ fn component_html(component: &LabelComponent, data: &Value) -> Result<String, St
                 .and_then(|binding| variable::resolve_binding(data, binding))
                 .or_else(|| component.value.clone())
                 .unwrap_or_default();
-            let mut style = base_style(&component.base);
+            let mut style = base_style(&component.base, dpi);
             style.push_str("display:flex;align-items:center;justify-content:center;");
             let svg = qrcode_svg(&value, component.error_correction.as_deref())?;
             Ok(format!(
@@ -152,12 +161,13 @@ fn component_html(component: &LabelComponent, data: &Value) -> Result<String, St
                 .and_then(|binding| variable::resolve_binding(data, binding))
                 .or_else(|| component.value.clone())
                 .unwrap_or_default();
-            let mut style = base_style(&component.base);
+            let mut style = base_style(&component.base, dpi);
             style.push_str("display:flex;flex-direction:column;align-items:stretch;justify-content:center;background:#fff;");
             let svg = barcode::barcode_svg(&value, component.format.as_deref())?;
             let text = if component.show_text.unwrap_or(false) {
+                let font_size = pt_to_px(7.0, dpi);
                 format!(
-                    "<div class=\"barcode-text\" style=\"font-size:7pt;text-align:center;line-height:1.1;white-space:nowrap;\">{}</div>",
+                    "<div class=\"barcode-text\" style=\"font-size:{font_size}px;text-align:center;line-height:1.1;white-space:nowrap;\">{}</div>",
                     escape_html(&value)
                 )
             } else {
@@ -173,7 +183,7 @@ fn component_html(component: &LabelComponent, data: &Value) -> Result<String, St
             ))
         }
         LabelComponent::Rect(component) => {
-            let mut style = base_style(&component.base);
+            let mut style = base_style(&component.base, dpi);
             if let Some(background) = &component.style.background {
                 style.push_str(&format!("background:{};", sanitize_css_value(background)));
             }
@@ -189,10 +199,13 @@ fn component_html(component: &LabelComponent, data: &Value) -> Result<String, St
     }
 }
 
-fn base_style(base: &ComponentBase) -> String {
+fn base_style(base: &ComponentBase, dpi: u32) -> String {
     let mut style = format!(
-        "position:absolute;box-sizing:border-box;left:{}mm;top:{}mm;width:{}mm;height:{}mm;overflow:hidden;",
-        base.x_mm, base.y_mm, base.width_mm, base.height_mm
+        "position:absolute;box-sizing:border-box;left:{}px;top:{}px;width:{}px;height:{}px;overflow:hidden;",
+        mm_to_px(base.x_mm, dpi),
+        mm_to_px(base.y_mm, dpi),
+        mm_to_px(base.width_mm, dpi),
+        mm_to_px(base.height_mm, dpi)
     );
     if let Some(z_index) = base.z_index {
         style.push_str(&format!("z-index:{z_index};"));
@@ -215,6 +228,10 @@ fn border_style(border: &BorderStyle) -> String {
         sanitize_css_value(border.style.as_deref().unwrap_or("solid")),
         sanitize_css_value(&border.color)
     )
+}
+
+fn pt_to_px(pt: f64, dpi: u32) -> u32 {
+    (pt / 72.0 * f64::from(dpi)).round().max(1.0) as u32
 }
 
 fn css_reset() -> &'static str {
@@ -253,13 +270,13 @@ fn auto_fit_script() -> &'static str {
     await document.fonts.ready;
   }
   const fit = (el) => {
-    const min = Number(el.dataset.minFontSizePt || 6);
-    const max = Number(el.dataset.maxFontSizePt || el.dataset.fontSizePt || 12);
+    const min = Number(el.dataset.minFontSizePx || 8);
+    const max = Number(el.dataset.maxFontSizePx || el.dataset.fontSizePx || 34);
     let low = Math.min(min, max);
     let high = Math.max(min, max);
     for (let i = 0; i < 12; i += 1) {
       const mid = (low + high) / 2;
-      el.style.fontSize = `${mid}pt`;
+      el.style.fontSize = `${mid}px`;
       const fits = el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1;
       if (fits) {
         low = mid;
@@ -267,7 +284,7 @@ fn auto_fit_script() -> &'static str {
         high = mid;
       }
     }
-    el.style.fontSize = `${low.toFixed(2)}pt`;
+    el.style.fontSize = `${low.toFixed(2)}px`;
   };
   document.querySelectorAll('[data-auto-fit="true"]').forEach(fit);
   window.__LABEL_READY__ = true;
@@ -326,6 +343,8 @@ mod tests {
         assert!(html.contains("ThinkPad X1"));
         assert!(html.contains("data-qr-value=\"FA-2026-0001\""));
         assert!(html.contains("data-auto-fit=\"true\""));
-        assert!(html.contains("background-size:1mm 1mm"));
+        assert!(html.contains("width:400px;height:240px"));
+        assert!(html.contains("left:16px;top:16px;width:256px;height:40px"));
+        assert!(html.contains("background-size:8px 8px,8px 8px,40px 40px,40px 40px"));
     }
 }
