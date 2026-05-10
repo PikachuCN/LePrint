@@ -18,6 +18,7 @@
 - 2026-05-10：新增打印任务渲染阶段全局限流，默认同一时间只允许一个标签进入 HTML/位图渲染；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
 - 2026-05-10：补齐 DebugPrint 调试画布，显示 1mm 网格、5mm 加粗网格、标签外框、可打印区域、组件边框和组件 ID；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
 - 2026-05-10：调试页“打印校准页”按钮接入真实打印任务 API，校准页复用内置模板和当前校准参数提交到队列；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
+- 2026-05-10：打印任务 `options.paper` 已传递到 Windows GDI，并在本次打印 DC 的 `DEVMODE` 中设置自定义纸张宽高；`pnpm lint`、`pnpm typecheck`、`pnpm build`、`cargo fmt --manifest-path src-tauri/Cargo.toml --check`、`cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings`、`cargo test --manifest-path src-tauri/Cargo.toml` 均已执行通过。
 
 ## Milestone 1：仓库与规范
 
@@ -151,7 +152,7 @@
 - [x] 实现 Windows GDI 打印。
 - [x] 支持指定打印机。
 - [x] 支持副本数量。
-- [ ] 支持纸张大小。
+- [x] 支持纸张大小。
 - [x] 支持 Microsoft Print to PDF。
 - [ ] 支持真实打印机。
 - [ ] 错误码完整。

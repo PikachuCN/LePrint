@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::render::bitmap_ops::Bitmap;
+use crate::{print::paper::PaperSize, render::bitmap_ops::Bitmap};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -74,6 +74,7 @@ pub struct PrintBitmapJob {
     pub document_name: String,
     pub bitmap: Bitmap,
     pub copies: u32,
+    pub paper_size: Option<PaperSize>,
 }
 
 #[derive(Debug, Clone, Serialize)]

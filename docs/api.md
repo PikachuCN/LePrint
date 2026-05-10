@@ -701,6 +701,11 @@ Content-Type: application/json
   ],
   "options": {
     "debugGrid": false,
+    "paper": {
+      "widthMm": 50,
+      "heightMm": 30
+    },
+    "dpi": 203,
     "rotation": 0,
     "mirrorX": false,
     "mirrorY": false
@@ -718,6 +723,8 @@ Content-Type: application/json
   "copies": 1
 }
 ```
+
+`options.paper` 会作为本次打印任务的目标纸张尺寸传入 Windows GDI。当前实现会在创建打印 DC 时设置临时 `DEVMODE` 自定义纸张宽高，单位由毫米换算为 Windows 要求的 0.1mm。不同打印机驱动对自定义纸张支持差异较大，如果驱动拒绝该尺寸，任务可能返回 GDI 相关错误或仍按驱动默认纸张输出。
 
 ## GET /print/jobs/{jobId}
 

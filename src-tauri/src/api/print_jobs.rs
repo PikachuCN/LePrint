@@ -12,6 +12,7 @@ use crate::{
     api::{routes::ApiState, templates, websocket},
     print::{
         backend::{PrintBitmapJob, PrintJobStatus, PrinterBackend},
+        paper::PaperSize,
         winspool::WindowsPrinterBackend,
     },
     render::{
@@ -224,6 +225,10 @@ fn run_print_job(
                 document_name: format!("LabelPrintServer {job_id}"),
                 bitmap,
                 copies: request.copies.max(1),
+                paper_size: request.options.paper.as_ref().map(|paper| PaperSize {
+                    width_mm: paper.width_mm,
+                    height_mm: paper.height_mm,
+                }),
             })?;
             printed_items += 1;
             update_job(

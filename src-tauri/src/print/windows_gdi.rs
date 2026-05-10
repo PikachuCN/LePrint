@@ -2,13 +2,16 @@ use std::{mem, ptr};
 
 use windows_sys::Win32::{
     Graphics::Gdi::{
-        CreateDCW, DeleteDC, StretchDIBits, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
-        SRCCOPY,
+        CreateDCW, DeleteDC, StretchDIBits, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DEVMODEW,
+        DIB_RGB_COLORS, DMPAPER_USER, DM_PAPERLENGTH, DM_PAPERSIZE, DM_PAPERWIDTH, SRCCOPY,
     },
     Storage::Xps::{EndDoc, EndPage, StartDocW, StartPage, DOCINFOW},
 };
 
-use super::backend::{PrintBitmapJob, PrintJobResult, PrintJobStatus};
+use super::{
+    backend::{PrintBitmapJob, PrintJobResult, PrintJobStatus},
+    paper,
+};
 
 pub fn print_bitmap(job: PrintBitmapJob) -> Result<PrintJobResult, String> {
     if job.bitmap.rgba_bytes.len()
@@ -18,7 +21,16 @@ pub fn print_bitmap(job: PrintBitmapJob) -> Result<PrintJobResult, String> {
     }
 
     let printer_name = to_wide(&job.printer_name);
-    let hdc = unsafe { CreateDCW(ptr::null(), printer_name.as_ptr(), ptr::null(), ptr::null()) };
+    let mut devmode = job
+        .paper_size
+        .as_ref()
+        .map(custom_paper_devmode)
+        .transpose()?;
+    let devmode_ptr = devmode
+        .as_mut()
+        .map(|value| value as *mut DEVMODEW)
+        .unwrap_or(ptr::null_mut());
+    let hdc = unsafe { CreateDCW(ptr::null(), printer_name.as_ptr(), ptr::null(), devmode_ptr) };
     if hdc.is_null() {
         return Err(format!("GDI 创建设备上下文失败：{}", job.printer_name));
     }
@@ -131,4 +143,49 @@ fn rgba_to_bgra(rgba: &[u8]) -> Vec<u8> {
 
 fn to_wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn custom_paper_devmode(paper_size: &paper::PaperSize) -> Result<DEVMODEW, String> {
+    let width = paper::mm_to_devmode_tenths(paper_size.width_mm)?;
+    let length = paper::mm_to_devmode_tenths(paper_size.height_mm)?;
+    let mut devmode = DEVMODEW {
+        dmSize: mem::size_of::<DEVMODEW>() as u16,
+        dmFields: DM_PAPERSIZE | DM_PAPERWIDTH | DM_PAPERLENGTH,
+        ..DEVMODEW::default()
+    };
+
+    unsafe {
+        let printer_fields = &mut devmode.Anonymous1.Anonymous1;
+        printer_fields.dmPaperSize = DMPAPER_USER as i16;
+        printer_fields.dmPaperWidth = width;
+        printer_fields.dmPaperLength = length;
+    }
+
+    Ok(devmode)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn custom_paper_devmode_uses_tenths_of_millimeters() {
+        let devmode = custom_paper_devmode(&paper::PaperSize {
+            width_mm: 50.0,
+            height_mm: 30.0,
+        })
+        .expect("构造 DEVMODE 失败");
+
+        assert_eq!(devmode.dmSize, mem::size_of::<DEVMODEW>() as u16);
+        assert_eq!(
+            devmode.dmFields,
+            DM_PAPERSIZE | DM_PAPERWIDTH | DM_PAPERLENGTH
+        );
+        unsafe {
+            let printer_fields = devmode.Anonymous1.Anonymous1;
+            assert_eq!(printer_fields.dmPaperSize, DMPAPER_USER as i16);
+            assert_eq!(printer_fields.dmPaperWidth, 500);
+            assert_eq!(printer_fields.dmPaperLength, 300);
+        }
+    }
 }
