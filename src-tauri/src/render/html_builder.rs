@@ -42,7 +42,9 @@ fn build_structured_html(
         html.push_str(&component_html(component, data)?);
     }
 
-    html.push_str("</div><script>window.__LABEL_READY__=true;</script></body></html>");
+    html.push_str("</div>");
+    html.push_str(auto_fit_script());
+    html.push_str("</body></html>");
     Ok(html)
 }
 
@@ -79,6 +81,16 @@ fn component_html(component: &LabelComponent, data: &Value) -> Result<String, St
             if let Some(font_size) = component.style.font_size_pt {
                 style.push_str(&format!("font-size:{font_size}pt;"));
             }
+            let auto_fit_attrs = if component.style.auto_fit.unwrap_or(false) {
+                let base_font_size = component.style.font_size_pt.unwrap_or(9.0);
+                let min_font_size = component.style.min_font_size_pt.unwrap_or(6.0);
+                let max_font_size = component.style.max_font_size_pt.unwrap_or(base_font_size);
+                format!(
+                    " data-auto-fit=\"true\" data-font-size-pt=\"{base_font_size}\" data-min-font-size-pt=\"{min_font_size}\" data-max-font-size-pt=\"{max_font_size}\""
+                )
+            } else {
+                String::new()
+            };
             if component.style.bold.unwrap_or(false) {
                 style.push_str("font-weight:700;");
             }
@@ -108,8 +120,9 @@ fn component_html(component: &LabelComponent, data: &Value) -> Result<String, St
             }
 
             Ok(format!(
-                "<div class=\"cmp text\" data-cmp-id=\"{}\" style=\"{}\">{}</div>",
+                "<div class=\"cmp text\" data-cmp-id=\"{}\"{} style=\"{}\">{}</div>",
                 escape_html(&component.base.id),
+                auto_fit_attrs,
                 style,
                 escape_html(&text)
             ))
@@ -233,6 +246,35 @@ fn qrcode_svg(value: &str, error_correction: Option<&str>) -> Result<String, Str
     Ok(svg)
 }
 
+fn auto_fit_script() -> &'static str {
+    r#"<script>
+(async function(){
+  if (document.fonts && document.fonts.ready) {
+    await document.fonts.ready;
+  }
+  const fit = (el) => {
+    const min = Number(el.dataset.minFontSizePt || 6);
+    const max = Number(el.dataset.maxFontSizePt || el.dataset.fontSizePt || 12);
+    let low = Math.min(min, max);
+    let high = Math.max(min, max);
+    for (let i = 0; i < 12; i += 1) {
+      const mid = (low + high) / 2;
+      el.style.fontSize = `${mid}pt`;
+      const fits = el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1;
+      if (fits) {
+        low = mid;
+      } else {
+        high = mid;
+      }
+    }
+    el.style.fontSize = `${low.toFixed(2)}pt`;
+  };
+  document.querySelectorAll('[data-auto-fit="true"]').forEach(fit);
+  window.__LABEL_READY__ = true;
+})();
+</script>"#
+}
+
 pub fn escape_html(input: &str) -> String {
     input
         .replace('&', "&amp;")
@@ -283,6 +325,7 @@ mod tests {
 
         assert!(html.contains("ThinkPad X1"));
         assert!(html.contains("data-qr-value=\"FA-2026-0001\""));
+        assert!(html.contains("data-auto-fit=\"true\""));
         assert!(html.contains("background-size:1mm 1mm"));
     }
 }

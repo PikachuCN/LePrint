@@ -12,6 +12,8 @@ Template/Data → HTML → WebView2 隐藏渲染 → Bitmap 位图 → 旋转/�
 
 当前版本已经实现模板到 HTML 的基础构建、变量绑定、二维码 SVG 生成，以及 `POST /api/v1/templates/preview` 的 PNG 预览输出。预览 PNG 目前由 Rust 侧离屏 GDI 画布生成，用于先稳定 API 结构、毫米到像素换算和调试网格。
 
+结构化文本组件支持 `autoFit`。HTML 路径会注入浏览器测量脚本，并在字体和自动缩放完成后设置 `window.__LABEL_READY__ = true`；当前 GDI 预览路径也使用相同的最小/最大字号语义做二分测量，避免长资产名称或面单字段直接溢出标签框。
+
 当前 BitmapOps 已支持：
 
 - `rotation`：`0`、`90`、`180`、`270`

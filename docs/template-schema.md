@@ -91,6 +91,28 @@ px = mm / 25.4 * dpi
 }
 ```
 
+文本组件支持 `autoFit` 自动缩小字体。启用后，渲染器会在 `minFontSizePt` 到 `maxFontSizePt` 之间做二分测量，尽量让文本完整落在组件框内：
+
+```json
+{
+  "id": "assetName",
+  "type": "text",
+  "xMm": 2,
+  "yMm": 8,
+  "widthMm": 32,
+  "heightMm": 6,
+  "binding": "assetName",
+  "style": {
+    "fontSizePt": 10,
+    "minFontSizePt": 6,
+    "maxFontSizePt": 10,
+    "autoFit": true
+  }
+}
+```
+
+当前 GDI 预览路径和结构化 HTML 路径都已接入自动缩放。HTML 路径会等待字体加载完成后设置 `window.__LABEL_READY__ = true`，后续 WebView2 捕获可以复用同一套就绪信号。
+
 ### qrcode
 
 ```json
@@ -161,6 +183,7 @@ px = mm / 25.4 * dpi
 - 组件宽高必须大于 `0mm`。
 - 组件坐标不能为负数。
 - 组件不能超出标签范围。
+- 文本 `autoFit` 不会放大超过 `maxFontSizePt`，默认最大值为 `fontSizePt`。
 
 ## 导入导出格式
 

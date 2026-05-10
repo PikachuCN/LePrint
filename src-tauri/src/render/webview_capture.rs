@@ -10,8 +10,8 @@ use windows_sys::Win32::{
         MoveToEx, Rectangle, ReleaseDC, SelectObject, SetBkMode, SetTextColor, BITMAPINFO,
         BITMAPINFOHEADER, BI_RGB, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET,
         DEFAULT_PITCH, DIB_RGB_COLORS, DT_CALCRECT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_RIGHT,
-        DT_SINGLELINE, DT_VCENTER, FW_BOLD, FW_NORMAL, NULL_BRUSH, OUT_DEFAULT_PRECIS, PS_SOLID,
-        TRANSPARENT, WHITENESS,
+        DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, FW_BOLD, FW_NORMAL, NULL_BRUSH,
+        OUT_DEFAULT_PRECIS, PS_SOLID, TRANSPARENT, WHITENESS,
     },
 };
 
@@ -77,6 +77,10 @@ fn render_html_placeholder_bitmap(template: &LabelTemplate) -> Result<Bitmap, St
         None,
         Some("center"),
         Some("middle"),
+        None,
+        None,
+        false,
+        true,
     )?;
     canvas.finish()
 }
@@ -205,6 +209,10 @@ impl GdiCanvas {
                     component.style.border.as_ref(),
                     component.style.align.as_deref(),
                     component.style.vertical_align.as_deref(),
+                    component.style.min_font_size_pt,
+                    component.style.max_font_size_pt,
+                    component.style.auto_fit.unwrap_or(false),
+                    component.style.multiline.unwrap_or(false),
                 )
             }
             LabelComponent::Qrcode(component) => {
@@ -266,6 +274,10 @@ impl GdiCanvas {
         border: Option<&BorderStyle>,
         align: Option<&str>,
         vertical_align: Option<&str>,
+        min_font_size_pt: Option<f64>,
+        max_font_size_pt: Option<f64>,
+        auto_fit: bool,
+        multiline: bool,
     ) -> Result<(), String> {
         let rect = self.base_rect(base);
         let background_color = if reverse {
@@ -285,7 +297,24 @@ impl GdiCanvas {
             )?;
         }
 
-        let font = create_font(font_size_pt, self.dpi, bold, italic)?;
+        let mut text_rect = inset_rect(rect, 2);
+        let resolved_font_size_pt = if auto_fit {
+            self.fit_font_size(
+                text_rect,
+                text,
+                font_size_pt,
+                min_font_size_pt,
+                max_font_size_pt,
+                bold,
+                italic,
+                align,
+                multiline,
+            )?
+        } else {
+            font_size_pt
+        };
+
+        let font = create_font(resolved_font_size_pt, self.dpi, bold, italic)?;
         let old_font = unsafe { SelectObject(self.memory_dc, font) };
         unsafe {
             SetBkMode(self.memory_dc, TRANSPARENT as i32);
@@ -299,11 +328,10 @@ impl GdiCanvas {
             );
         }
 
-        let mut text_rect = inset_rect(rect, 2);
         if vertical_align == Some("middle") || vertical_align == Some("bottom") {
             let mut measure_rect = text_rect;
             let mut text_utf16 = to_wide(text);
-            let format = draw_text_flags(align, false) | DT_CALCRECT;
+            let format = draw_text_flags(align, false, multiline) | DT_CALCRECT;
             unsafe {
                 DrawTextW(
                     self.memory_dc,
@@ -330,7 +358,7 @@ impl GdiCanvas {
                 text_utf16.as_mut_ptr(),
                 (text_utf16.len().saturating_sub(1)) as i32,
                 &mut text_rect,
-                draw_text_flags(align, true),
+                draw_text_flags(align, true, multiline),
             )
         };
 
@@ -344,6 +372,97 @@ impl GdiCanvas {
         }
 
         Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn fit_font_size(
+        &self,
+        rect: RECT,
+        text: &str,
+        font_size_pt: f64,
+        min_font_size_pt: Option<f64>,
+        max_font_size_pt: Option<f64>,
+        bold: bool,
+        italic: bool,
+        align: Option<&str>,
+        multiline: bool,
+    ) -> Result<f64, String> {
+        if text.trim().is_empty() {
+            return Ok(font_size_pt);
+        }
+
+        let min = min_font_size_pt.unwrap_or(6.0).max(1.0);
+        let max = max_font_size_pt.unwrap_or(font_size_pt).max(min);
+        let mut low = min.min(max);
+        let mut high = max.max(min);
+
+        for _ in 0..12 {
+            let mid = (low + high) / 2.0;
+            if self.text_fits(rect, text, mid, bold, italic, align, multiline)? {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+
+        Ok(low)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn text_fits(
+        &self,
+        rect: RECT,
+        text: &str,
+        font_size_pt: f64,
+        bold: bool,
+        italic: bool,
+        align: Option<&str>,
+        multiline: bool,
+    ) -> Result<bool, String> {
+        let measured =
+            self.measure_text_rect(rect, text, font_size_pt, bold, italic, align, multiline)?;
+        let available_width = rect.right - rect.left;
+        let available_height = rect.bottom - rect.top;
+        let measured_width = measured.right - measured.left;
+        let measured_height = measured.bottom - measured.top;
+
+        Ok(measured_width <= available_width && measured_height <= available_height)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn measure_text_rect(
+        &self,
+        rect: RECT,
+        text: &str,
+        font_size_pt: f64,
+        bold: bool,
+        italic: bool,
+        align: Option<&str>,
+        multiline: bool,
+    ) -> Result<RECT, String> {
+        let font = create_font(font_size_pt, self.dpi, bold, italic)?;
+        let old_font = unsafe { SelectObject(self.memory_dc, font) };
+        let mut measure_rect = rect;
+        let mut text_utf16 = to_wide(text);
+        let draw_result = unsafe {
+            DrawTextW(
+                self.memory_dc,
+                text_utf16.as_mut_ptr(),
+                (text_utf16.len().saturating_sub(1)) as i32,
+                &mut measure_rect,
+                draw_text_flags(align, false, multiline) | DT_CALCRECT,
+            )
+        };
+        unsafe {
+            SelectObject(self.memory_dc, old_font);
+            DeleteObject(font);
+        }
+
+        if draw_result == 0 {
+            return Err("测量文本尺寸失败".to_string());
+        }
+
+        Ok(measure_rect)
     }
 
     fn draw_rect_component(
@@ -454,6 +573,10 @@ impl GdiCanvas {
                 None,
                 Some("center"),
                 Some("middle"),
+                None,
+                None,
+                false,
+                false,
             )?;
         }
 
@@ -667,14 +790,18 @@ fn create_font(
     Ok(font)
 }
 
-fn draw_text_flags(align: Option<&str>, ellipsis: bool) -> u32 {
-    let mut flags = DT_SINGLELINE | DT_VCENTER;
+fn draw_text_flags(align: Option<&str>, ellipsis: bool, multiline: bool) -> u32 {
+    let mut flags = if multiline {
+        DT_WORDBREAK
+    } else {
+        DT_SINGLELINE | DT_VCENTER
+    };
     flags |= match align {
         Some("center") => DT_CENTER,
         Some("right") => DT_RIGHT,
         _ => DT_LEFT,
     };
-    if ellipsis {
+    if ellipsis && !multiline {
         flags |= DT_END_ELLIPSIS;
     }
     flags
