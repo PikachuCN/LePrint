@@ -95,6 +95,13 @@ pub async fn create(
     State(state): State<ApiState>,
     Json(request): Json<CreatePrintJobRequest>,
 ) -> Result<Json<CreatePrintJobResponse>, Response> {
+    enqueue_print_job(state, request).await
+}
+
+pub async fn enqueue_print_job(
+    state: ApiState,
+    request: CreatePrintJobRequest,
+) -> Result<Json<CreatePrintJobResponse>, Response> {
     let template = resolve_template(&state, &request)
         .map_err(|(status, message)| error_response(status, message))?;
     let items = if request.data.is_empty() {
@@ -247,22 +254,21 @@ fn run_print_job(
         }
     }
 
-    state
-        .database
-        .insert_print_job(&StoredPrintJob {
-            id: job_id.clone(),
-            printer_name: request.printer_name.clone(),
-            status: status.clone(),
-            total_items: items.len(),
-            rendered_items,
-            printed_items,
-            copies: request.copies.max(1),
-            request_json,
-            error_json: error_json.clone(),
-            created_at: created_at.clone(),
-            updated_at: Utc::now().to_rfc3339(),
-        })
-        .ok();
+    let final_job = StoredPrintJob {
+        id: job_id.clone(),
+        printer_name: request.printer_name.clone(),
+        status: status.clone(),
+        total_items: items.len(),
+        rendered_items,
+        printed_items,
+        copies: request.copies.max(1),
+        request_json,
+        error_json: error_json.clone(),
+        created_at: created_at.clone(),
+        updated_at: Utc::now().to_rfc3339(),
+    };
+    state.database.insert_print_job(&final_job).ok();
+    state.database.insert_print_history(&final_job).ok();
 
     if status == PrintJobStatus::Completed {
         update_job(

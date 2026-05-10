@@ -1,12 +1,15 @@
 use axum::{
-    extract::{Query, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     Json,
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{api::routes::ApiState, storage::db::PrintHistoryItem};
+use crate::{
+    api::{print_jobs, routes::ApiState},
+    storage::db::PrintHistoryItem,
+};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -39,6 +42,27 @@ pub async fn list(
         page,
         page_size,
     }))
+}
+
+pub async fn reprint(
+    State(state): State<ApiState>,
+    Path(history_id): Path<i64>,
+) -> Result<Json<print_jobs::CreatePrintJobResponse>, Response> {
+    let stored_job = state
+        .database
+        .get_print_job_by_history_id(history_id)
+        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?
+        .ok_or_else(|| error_response(StatusCode::NOT_FOUND, "未找到历史打印记录".to_string()))?;
+    let request =
+        serde_json::from_str::<print_jobs::CreatePrintJobRequest>(&stored_job.request_json)
+            .map_err(|error| {
+                error_response(
+                    StatusCode::BAD_REQUEST,
+                    format!("历史请求数据无效：{error}"),
+                )
+            })?;
+
+    print_jobs::enqueue_print_job(state, request).await
 }
 
 fn error_response(status: StatusCode, message: String) -> Response {

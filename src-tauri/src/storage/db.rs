@@ -94,9 +94,22 @@ impl Database {
         insert_print_job(&connection, job)
     }
 
+    pub fn insert_print_history(&self, job: &StoredPrintJob) -> Result<(), DbError> {
+        let connection = open_configured(&self.path)?;
+        insert_print_history(&connection, job)
+    }
+
     pub fn get_print_job(&self, job_id: &str) -> Result<Option<StoredPrintJob>, DbError> {
         let connection = open_configured(&self.path)?;
         get_print_job(&connection, job_id)
+    }
+
+    pub fn get_print_job_by_history_id(
+        &self,
+        history_id: i64,
+    ) -> Result<Option<StoredPrintJob>, DbError> {
+        let connection = open_configured(&self.path)?;
+        get_print_job_by_history_id(&connection, history_id)
     }
 
     pub fn list_print_history(
@@ -263,6 +276,14 @@ fn insert_print_job(connection: &Connection, job: &StoredPrintJob) -> Result<(),
         ],
     )?;
 
+    Ok(())
+}
+
+fn insert_print_history(connection: &Connection, job: &StoredPrintJob) -> Result<(), DbError> {
+    let status = serde_json::to_value(&job.status)?
+        .as_str()
+        .unwrap_or("failed")
+        .to_string();
     let summary = serde_json::json!({
         "totalItems": job.total_items,
         "renderedItems": job.rendered_items,
@@ -313,6 +334,24 @@ fn get_print_job(connection: &Connection, job_id: &str) -> Result<Option<StoredP
         )
         .optional()
         .map_err(DbError::from)
+}
+
+fn get_print_job_by_history_id(
+    connection: &Connection,
+    history_id: i64,
+) -> Result<Option<StoredPrintJob>, DbError> {
+    let job_id = connection
+        .query_row(
+            "SELECT job_id FROM print_history WHERE id = ?1",
+            params![history_id],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?;
+
+    job_id
+        .map(|job_id| get_print_job(connection, &job_id))
+        .transpose()
+        .map(Option::flatten)
 }
 
 fn list_print_history(

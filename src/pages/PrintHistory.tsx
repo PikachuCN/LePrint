@@ -1,7 +1,7 @@
 import { Button, Empty, Message, Space, Table, Tag, Typography } from '@arco-design/web-react';
-import { IconRefresh } from '@arco-design/web-react/icon';
+import { IconPrinter, IconRefresh } from '@arco-design/web-react/icon';
 import { useEffect, useState } from 'react';
-import { getPrintHistory } from '../api/client';
+import { getPrintHistory, reprintHistory } from '../api/client';
 import type { PrintHistoryItem, PrintJobStatus } from '../api/types';
 
 const { Paragraph } = Typography;
@@ -29,6 +29,7 @@ const statusText: Record<PrintJobStatus, string> = {
 export function PrintHistory() {
   const [items, setItems] = useState<PrintHistoryItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [reprintingId, setReprintingId] = useState<number | null>(null);
 
   async function loadHistory() {
     setLoading(true);
@@ -39,6 +40,19 @@ export function PrintHistory() {
       Message.error(error instanceof Error ? error.message : '读取打印历史失败');
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleReprint(historyId: number) {
+    setReprintingId(historyId);
+    try {
+      const response = await reprintHistory(historyId);
+      Message.success(`已重新加入打印队列：${response.jobId}`);
+      await loadHistory();
+    } catch (error) {
+      Message.error(error instanceof Error ? error.message : '重打任务失败');
+    } finally {
+      setReprintingId(null);
     }
   }
 
@@ -53,7 +67,7 @@ export function PrintHistory() {
           刷新历史
         </Button>
       </Space>
-      <Paragraph>当前展示 SQLite 中的打印历史记录；队列进度和重打会在后续继续补齐。</Paragraph>
+      <Paragraph>当前展示 SQLite 中的打印历史记录，可基于历史请求重新加入打印队列。</Paragraph>
       <Table
         rowKey="id"
         loading={loading}
@@ -72,6 +86,19 @@ export function PrintHistory() {
             ),
           },
           { title: '创建时间', dataIndex: 'createdAt' },
+          {
+            title: '操作',
+            render: (_, record) => (
+              <Button
+                size="mini"
+                icon={<IconPrinter />}
+                loading={reprintingId === record.id}
+                onClick={() => void handleReprint(record.id)}
+              >
+                重打
+              </Button>
+            ),
+          },
         ]}
       />
     </Space>

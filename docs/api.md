@@ -757,6 +757,28 @@ Host: 127.0.0.1:17888
 }
 ```
 
+## POST /print/history/{historyId}/reprint
+
+基于某条历史记录的原始请求重新创建打印任务。新任务会进入内存队列并返回新的 `jobId`。
+
+请求示例：
+
+```http
+POST /api/v1/print/history/1/reprint HTTP/1.1
+Host: 127.0.0.1:17888
+```
+
+响应示例：
+
+```json
+{
+  "jobId": "job_1788888889999",
+  "status": "queued",
+  "totalItems": 1,
+  "copies": 1
+}
+```
+
 ## POST /ai/templates/generate
 
 根据场景和字段生成模板。当前版本为本地 mock 生成器，不调用外部 AI，不读取或保存 API Key；生成结果会通过后端模板校验。

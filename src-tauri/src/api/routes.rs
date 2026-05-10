@@ -78,6 +78,10 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/api/v1/print/history", get(history::list))
         .route(
+            "/api/v1/print/history/{historyId}/reprint",
+            post(history::reprint),
+        )
+        .route(
             "/api/v1/ai/templates/generate",
             get(health::health).post(super::ai::generate),
         )

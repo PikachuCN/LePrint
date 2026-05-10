@@ -1,4 +1,5 @@
 import type {
+  CreatePrintJobResponse,
   HealthResponse,
   GenerateTemplateRequest,
   GenerateTemplateResponse,
@@ -149,6 +150,16 @@ export async function getPrintHistory(page = 1, pageSize = 20): Promise<PrintHis
     throw new Error(`读取打印历史失败：${response.status}`);
   }
   return response.json() as Promise<PrintHistoryResponse>;
+}
+
+export async function reprintHistory(historyId: number): Promise<CreatePrintJobResponse> {
+  const response = await fetch(`${baseUrl}/print/history/${historyId}/reprint`, {
+    method: 'POST',
+  });
+  if (!response.ok) {
+    throw new Error(`重打任务失败：${response.status}`);
+  }
+  return response.json() as Promise<CreatePrintJobResponse>;
 }
 
 export async function generateTemplate(

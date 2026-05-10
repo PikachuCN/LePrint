@@ -156,6 +156,13 @@ export interface PrintJobStatusResponse {
   message?: string;
 }
 
+export interface CreatePrintJobResponse {
+  jobId: string;
+  status: PrintJobStatus;
+  totalItems: number;
+  copies: number;
+}
+
 export interface PrintHistoryResponse {
   items: PrintHistoryItem[];
   page: number;
