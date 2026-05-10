@@ -302,7 +302,7 @@ export function TemplateEditor() {
         templateId: activeTemplate.id,
         data,
         options: {
-          debugGrid: true,
+          debugGrid: false,
           paper: {
             widthMm: selectedPaper.widthMm,
             heightMm: selectedPaper.heightMm,
@@ -347,7 +347,7 @@ export function TemplateEditor() {
         copies: 1,
         data: [data],
         options: {
-          debugGrid: true,
+          debugGrid: false,
           dpi: activeTemplate.size.dpi,
           paper: {
             widthMm: selectedPaper.widthMm,
