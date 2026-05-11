@@ -4,6 +4,8 @@ use axum::{
     response::Response,
     Json,
 };
+use std::{fs, path::Path as StdPath};
+
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -18,13 +20,14 @@ use crate::{
     },
     render::{
         bitmap_ops::{
-            bitmap_physical_size_mm, place_bitmap_on_paper, recommended_paper_for_template,
-            transform_bitmap_without_paper, BitmapCrop, BitmapPaper, BitmapTransformOptions,
+            bitmap_physical_size_mm, bitmap_to_png_bytes, place_bitmap_on_paper,
+            recommended_paper_for_template, transform_bitmap_without_paper, Bitmap, BitmapCrop,
+            BitmapPaper, BitmapTransformOptions,
         },
-        webview_capture::render_template_bitmap,
+        webview_capture::{render_preview_bitmap, render_template_bitmap},
     },
     storage::db::StoredPrintJob,
-    template::schema::LabelTemplate,
+    template::schema::{LabelTemplate, TemplateMode},
 };
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -245,7 +248,7 @@ fn run_print_job(
 
         let print_result = (|| {
             let render_permit = state.render_limiter.acquire();
-            let bitmap = render_template_bitmap(
+            let bitmap = render_bitmap_for_print(
                 &state.app_handle,
                 &template,
                 data,
@@ -263,6 +266,7 @@ fn run_print_job(
             }
             let label_bitmap = transform_bitmap_without_paper(&bitmap, &options)?;
             let bitmap = place_bitmap_on_paper(&label_bitmap, &options)?;
+            persist_print_bitmap(&state.temp_dir, &job_id, index, &bitmap)?;
             let paper_size = bitmap_physical_size_mm(&bitmap);
             drop(render_permit);
             rendered_items += 1;
@@ -513,6 +517,79 @@ fn bitmap_options(options: &PrintJobOptions) -> BitmapTransformOptions {
         }),
         debug_grid: options.debug_grid,
     }
+}
+
+fn render_bitmap_for_print(
+    app_handle: &tauri::AppHandle,
+    template: &LabelTemplate,
+    data: &Value,
+    debug_grid: bool,
+) -> Result<Bitmap, String> {
+    let bitmap = render_template_bitmap(app_handle, template, data, debug_grid)?;
+    let whiteness = bitmap_whiteness(&bitmap);
+    tracing::info!(
+        "打印渲染位图：模板 {}，尺寸 {}x{}px，近似白度 {:.2}%",
+        template.id,
+        bitmap.width_px,
+        bitmap.height_px,
+        whiteness * 100.0
+    );
+    if matches!(template.mode, TemplateMode::Structured) && whiteness > 0.995 {
+        tracing::warn!(
+            "WebView2 打印渲染结果近似全白，改用 Rust GDI 结构化渲染兜底：模板 {}",
+            template.id
+        );
+        return render_preview_bitmap(template, data, debug_grid);
+    }
+
+    Ok(bitmap)
+}
+
+fn persist_print_bitmap(
+    temp_dir: &StdPath,
+    job_id: &str,
+    index: usize,
+    bitmap: &Bitmap,
+) -> Result<(), String> {
+    fs::create_dir_all(temp_dir).map_err(|error| format!("创建打印调试目录失败：{error}"))?;
+    let bytes = bitmap_to_png_bytes(bitmap)?;
+    let file_name = format!(
+        "print-{}-{}-{}.png",
+        sanitize_file_part(job_id),
+        index + 1,
+        Utc::now().timestamp_millis()
+    );
+    let path = temp_dir.join(file_name);
+    fs::write(&path, bytes).map_err(|error| format!("保存打印前 PNG 失败：{error}"))?;
+    tracing::info!("已保存打印前最终 PNG：{}", path.display());
+    Ok(())
+}
+
+fn bitmap_whiteness(bitmap: &Bitmap) -> f64 {
+    let pixels = bitmap.width_px as usize * bitmap.height_px as usize;
+    if pixels == 0 {
+        return 1.0;
+    }
+
+    let white_like = bitmap
+        .rgba_bytes
+        .chunks_exact(4)
+        .filter(|pixel| pixel[0] >= 248 && pixel[1] >= 248 && pixel[2] >= 248)
+        .count();
+    white_like as f64 / pixels as f64
+}
+
+fn sanitize_file_part(value: &str) -> String {
+    value
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_') {
+                ch
+            } else {
+                '_'
+            }
+        })
+        .collect()
 }
 
 fn api_error(status: StatusCode, code: ErrorCode, message: String) -> Response {

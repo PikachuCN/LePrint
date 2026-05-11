@@ -1,15 +1,16 @@
 use std::{mem, ptr};
 
 use windows_sys::Win32::{
+    Foundation::RECT,
     Graphics::Gdi::{
-        CreateDCW, CreateFontW, DeleteDC, DeleteObject, GetDeviceCaps, GetStockObject, LineTo,
-        MoveToEx, PatBlt, Rectangle, SelectObject, SetBkMode, SetDIBitsToDevice, SetMapMode,
-        SetTextColor, TextOutW, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLACKNESS, BLACK_PEN,
-        CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH, DEVMODEW,
-        DIB_RGB_COLORS, DMORIENT_LANDSCAPE, DMORIENT_PORTRAIT, DM_IN_BUFFER, DM_ORIENTATION,
-        DM_OUT_BUFFER, DM_PAPERLENGTH, DM_PAPERWIDTH, FW_BOLD, HORZRES, LOGPIXELSX, LOGPIXELSY,
-        MM_TEXT, NULL_BRUSH, OUT_DEFAULT_PRECIS, PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY,
-        PHYSICALWIDTH, TRANSPARENT, VERTRES, WHITENESS,
+        CreateDCW, CreateFontW, DeleteDC, DeleteObject, FillRect, GetDeviceCaps, GetStockObject,
+        LineTo, MoveToEx, PatBlt, Rectangle, SelectObject, SetBkMode, SetDIBitsToDevice,
+        SetMapMode, SetTextColor, TextOutW, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLACK_BRUSH,
+        BLACK_PEN, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH,
+        DEVMODEW, DIB_RGB_COLORS, DMORIENT_LANDSCAPE, DMORIENT_PORTRAIT, DM_IN_BUFFER,
+        DM_ORIENTATION, DM_OUT_BUFFER, DM_PAPERLENGTH, DM_PAPERWIDTH, FW_BOLD, HORZRES, LOGPIXELSX,
+        LOGPIXELSY, MM_TEXT, NULL_BRUSH, OUT_DEFAULT_PRECIS, PHYSICALHEIGHT, PHYSICALOFFSETX,
+        PHYSICALOFFSETY, PHYSICALWIDTH, TRANSPARENT, VERTRES, WHITENESS,
     },
     Graphics::Printing::{
         ClosePrinter, DocumentPropertiesW, OpenPrinterW, PRINTER_ACCESS_USE, PRINTER_DEFAULTSW,
@@ -510,8 +511,18 @@ fn draw_monochrome_runs(
 ) -> Result<(), String> {
     let runs = monochrome_black_runs(bitmap, 210)?;
     tracing::info!("使用基础 GDI 绘制黑色 run：{} 段", runs.len());
+    let brush = unsafe { GetStockObject(BLACK_BRUSH) };
+    if brush.is_null() {
+        return Err("获取 GDI 黑色画刷失败".to_string());
+    }
     for run in runs {
-        let ok = unsafe { PatBlt(hdc, run.x, run.y, run.width, 1, BLACKNESS) };
+        let rect = RECT {
+            left: run.x,
+            top: run.y,
+            right: run.x + run.width,
+            bottom: run.y + 1,
+        };
+        let ok = unsafe { FillRect(hdc, &rect, brush) };
         if ok == 0 {
             return Err("GDI 黑白栅格绘制失败".to_string());
         }
