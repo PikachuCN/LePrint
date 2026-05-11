@@ -350,8 +350,10 @@ body {
 
 .debug-label-canvas {
   position: relative;
+  display: grid;
   box-sizing: border-box;
   flex: none;
+  place-items: center;
   border: 2px solid #1d2129;
   background:
     linear-gradient(#dfe3eb 1px, transparent 1px),
@@ -365,6 +367,25 @@ body {
     var(--debug-grid-5mm) var(--debug-grid-5mm),
     var(--debug-grid-5mm) var(--debug-grid-5mm);
   box-shadow: 0 6px 18px rgba(29, 33, 41, 0.08);
+}
+
+.debug-canvas-image {
+  display: block;
+  max-width: min(100%, 760px);
+  height: auto;
+  border: 1px solid #e5e6eb;
+  background: #ffffff;
+  object-fit: contain;
+}
+
+.debug-empty-hint {
+  position: relative;
+  z-index: 1;
+  padding: 8px 10px;
+  border: 1px solid #e5e6eb;
+  background: rgba(255, 255, 255, 0.86);
+  color: #4e5969;
+  font-size: 12px;
 }
 
 .debug-printable-area {

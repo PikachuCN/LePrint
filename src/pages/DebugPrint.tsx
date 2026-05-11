@@ -21,6 +21,7 @@ import {
   getPrinterCapabilities,
   getPrinters,
   getTemplates,
+  printGdiSelfTest,
   previewTemplate,
   saveCalibration,
 } from '../api/client';
@@ -47,14 +48,6 @@ const canvasMaxWidthPx = 640;
 const defaultPaper = createFallbackPaper(50, 30);
 const customPaperPrefix = 'custom_';
 
-interface DebugComponent {
-  id: string;
-  xMm: number;
-  yMm: number;
-  widthMm: number;
-  heightMm: number;
-}
-
 export function DebugPrint() {
   const [debugGrid, setDebugGrid] = useState(true);
   const [previewUrl, setPreviewUrl] = useState('');
@@ -64,6 +57,7 @@ export function DebugPrint() {
   const [exporting, setExporting] = useState(false);
   const [savingCalibration, setSavingCalibration] = useState(false);
   const [printingCalibration, setPrintingCalibration] = useState(false);
+  const [printingSelfTest, setPrintingSelfTest] = useState(false);
   const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [printers, setPrinters] = useState<PrinterInfo[]>([]);
   const [templates, setTemplates] = useState<LabelTemplate[]>([]);
@@ -134,25 +128,6 @@ export function DebugPrint() {
   const scaledLabelExceedsPaper =
     scaledLabelSize.widthMm - selectedPaper.widthMm > 0.2 ||
     scaledLabelSize.heightMm - selectedPaper.heightMm > 0.2;
-  const debugComponents = useMemo(
-    () => {
-      if (!selectedTemplate) {
-        return [];
-      }
-      return selectedTemplate.components
-        .map((component) => normalizeDebugComponent(component))
-        .filter((component): component is DebugComponent => Boolean(component))
-        .map((component) =>
-          transformDebugComponent(
-            component,
-            selectedTemplate.size.widthMm,
-            selectedTemplate.size.heightMm,
-            calibration,
-          ),
-        );
-    },
-    [calibration, selectedTemplate],
-  );
 
   useEffect(() => {
     void loadPrinters();
@@ -439,6 +414,29 @@ export function DebugPrint() {
     }
   }
 
+  async function printSelfTestPage() {
+    if (!calibration.printerName.trim()) {
+      Message.warning('请先选择打印机');
+      return;
+    }
+
+    setPrintingSelfTest(true);
+    try {
+      await printGdiSelfTest({
+        printerName: calibration.printerName,
+        paper: {
+          widthMm: selectedPaper.widthMm,
+          heightMm: selectedPaper.heightMm,
+        },
+      });
+      Message.success('GDI 自检页已提交');
+    } catch (error) {
+      Message.error(error instanceof Error ? error.message : '提交 GDI 自检页失败');
+    } finally {
+      setPrintingSelfTest(false);
+    }
+  }
+
   return (
     <Space direction="vertical" className="page-stack">
       <Paragraph>调试页会先按模板自身尺寸渲染标签，再把标签图按校准参数贴放到当前打印机纸张画布上。</Paragraph>
@@ -641,25 +639,21 @@ export function DebugPrint() {
               <MetricTag label="辅助显示" value="1mm / 5mm / 可打印区域" color="purple" />
             </div>
             <div className="debug-canvas-scroll">
-              <div
-                className="debug-label-canvas"
-                style={canvasStyle(canvasMetrics)}
-              >
+              {previewUrl ? (
+                <img className="debug-canvas-image" src={previewUrl} alt="最终纸张画布" />
+              ) : (
                 <div
-                  className="debug-printable-area"
-                  style={mmRectStyle(printableArea, canvasMetrics.mmToPx)}
-                  aria-label="可打印区域"
-                />
-                {debugComponents.map((component) => (
+                  className="debug-label-canvas"
+                  style={canvasStyle(canvasMetrics)}
+                >
                   <div
-                    key={component.id}
-                    className="debug-component-box"
-                    style={mmRectStyle(component, canvasMetrics.mmToPx)}
-                  >
-                    <span>{component.id}</span>
-                  </div>
-                ))}
-              </div>
+                    className="debug-printable-area"
+                    style={mmRectStyle(printableArea, canvasMetrics.mmToPx)}
+                    aria-label="可打印区域"
+                  />
+                  <div className="debug-empty-hint">点击“生成预览”后显示后端最终纸张 PNG</div>
+                </div>
+              )}
             </div>
           </div>
         </Grid.Col>
@@ -675,6 +669,13 @@ export function DebugPrint() {
           onClick={() => void printCalibrationPage()}
         >
           打印校准页
+        </Button>
+        <Button
+          icon={<IconPrinter />}
+          loading={printingSelfTest}
+          onClick={() => void printSelfTestPage()}
+        >
+          GDI 自检页
         </Button>
         <Button icon={<IconSave />} loading={savingCalibration} onClick={handleSaveCalibration}>
           保存校准
@@ -776,94 +777,6 @@ function mmRectStyle(
     width: rect.widthMm * mmToPx,
     height: rect.heightMm * mmToPx,
   };
-}
-
-function normalizeDebugComponent(component: Record<string, unknown>): DebugComponent | null {
-  const id = typeof component.id === 'string' ? component.id : '';
-  const xMm = numberValue(component.xMm);
-  const yMm = numberValue(component.yMm);
-  const widthMm = numberValue(component.widthMm);
-  const heightMm = numberValue(component.heightMm);
-  if (!id || widthMm <= 0 || heightMm <= 0) {
-    return null;
-  }
-  return {
-    id,
-    xMm,
-    yMm,
-    widthMm,
-    heightMm,
-  };
-}
-
-function transformDebugComponent(
-  component: DebugComponent,
-  templateWidthMm: number,
-  templateHeightMm: number,
-  calibration: PrinterCalibration,
-): DebugComponent {
-  let rect = { ...component };
-
-  if (calibration.mirrorX) {
-    rect = {
-      ...rect,
-      xMm: templateWidthMm - rect.xMm - rect.widthMm,
-    };
-  }
-  if (calibration.mirrorY) {
-    rect = {
-      ...rect,
-      yMm: templateHeightMm - rect.yMm - rect.heightMm,
-    };
-  }
-
-  rect = rotateDebugRect(rect, templateWidthMm, templateHeightMm, calibration.rotation);
-
-  return {
-    ...rect,
-    xMm: rect.xMm * calibration.scaleX + calibration.offsetXmm,
-    yMm: rect.yMm * calibration.scaleY + calibration.offsetYmm,
-    widthMm: rect.widthMm * calibration.scaleX,
-    heightMm: rect.heightMm * calibration.scaleY,
-  };
-}
-
-function rotateDebugRect(
-  rect: DebugComponent,
-  templateWidthMm: number,
-  templateHeightMm: number,
-  rotation: PrinterCalibration['rotation'],
-): DebugComponent {
-  switch (rotation) {
-    case 90:
-      return {
-        ...rect,
-        xMm: templateHeightMm - rect.yMm - rect.heightMm,
-        yMm: rect.xMm,
-        widthMm: rect.heightMm,
-        heightMm: rect.widthMm,
-      };
-    case 180:
-      return {
-        ...rect,
-        xMm: templateWidthMm - rect.xMm - rect.widthMm,
-        yMm: templateHeightMm - rect.yMm - rect.heightMm,
-      };
-    case 270:
-      return {
-        ...rect,
-        xMm: rect.yMm,
-        yMm: templateWidthMm - rect.xMm - rect.widthMm,
-        widthMm: rect.heightMm,
-        heightMm: rect.widthMm,
-      };
-    default:
-      return rect;
-  }
-}
-
-function numberValue(value: unknown) {
-  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
 
 function customPaperId(widthMm: number, heightMm: number) {

@@ -85,6 +85,10 @@ pub fn router(state: ApiState) -> Router {
             get(health::health).post(print_jobs::create),
         )
         .route(
+            "/api/v1/print/gdi-self-test",
+            post(print_jobs::gdi_self_test),
+        )
+        .route(
             "/api/v1/print/jobs/{jobId}",
             get(print_jobs::get).delete(print_jobs::cancel),
         )

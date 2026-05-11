@@ -2,11 +2,14 @@ use std::{mem, ptr};
 
 use windows_sys::Win32::{
     Graphics::Gdi::{
-        CreateDCW, DeleteDC, GetDeviceCaps, SetStretchBltMode, StretchDIBits, BITMAPINFO,
-        BITMAPINFOHEADER, BI_RGB, DEVMODEW, DIB_RGB_COLORS, DMORIENT_LANDSCAPE, DMORIENT_PORTRAIT,
-        DM_IN_BUFFER, DM_ORIENTATION, DM_OUT_BUFFER, DM_PAPERLENGTH, DM_PAPERWIDTH, HORZRES,
-        LOGPIXELSX, LOGPIXELSY, PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH,
-        SRCCOPY, STRETCH_HALFTONE, VERTRES,
+        CreateDCW, CreateFontW, DeleteDC, DeleteObject, GetDeviceCaps, GetStockObject, PatBlt,
+        Rectangle, SelectObject, SetBkMode, SetStretchBltMode, SetTextColor, StretchDIBits,
+        TextOutW, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLACK_BRUSH, CLEARTYPE_QUALITY,
+        CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH, DEVMODEW, DIB_RGB_COLORS,
+        DMORIENT_LANDSCAPE, DMORIENT_PORTRAIT, DM_IN_BUFFER, DM_ORIENTATION, DM_OUT_BUFFER,
+        DM_PAPERLENGTH, DM_PAPERWIDTH, FW_BOLD, HORZRES, LOGPIXELSX, LOGPIXELSY,
+        OUT_DEFAULT_PRECIS, PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH,
+        SRCCOPY, STRETCH_HALFTONE, TRANSPARENT, VERTRES, WHITENESS,
     },
     Graphics::Printing::{
         ClosePrinter, DocumentPropertiesW, OpenPrinterW, PRINTER_ACCESS_USE, PRINTER_DEFAULTSW,
@@ -53,6 +56,50 @@ pub fn print_bitmap(job: PrintBitmapJob) -> Result<PrintJobResult, String> {
     })
 }
 
+pub fn print_gdi_self_test(
+    printer_name: &str,
+    paper_size: paper::PaperSize,
+) -> Result<PrintJobResult, String> {
+    let printer_name_wide = to_wide(printer_name);
+    let mut devmode = custom_paper_devmode(&printer_name_wide, &paper_size)?;
+    let hdc = unsafe {
+        CreateDCW(
+            ptr::null(),
+            printer_name_wide.as_ptr(),
+            ptr::null(),
+            devmode.as_mut_ptr().cast::<DEVMODEW>(),
+        )
+    };
+    if hdc.is_null() {
+        return Err(format!("GDI 创建设备上下文失败：{printer_name}"));
+    }
+
+    let job = PrintBitmapJob {
+        job_id: "gdi-self-test".to_string(),
+        printer_name: printer_name.to_string(),
+        document_name: "LabelPrintServer GDI 自检页".to_string(),
+        bitmap: crate::render::bitmap_ops::Bitmap {
+            width_px: 1,
+            height_px: 1,
+            dpi_x: 203,
+            dpi_y: 203,
+            rgba_bytes: vec![255, 255, 255, 255],
+        },
+        copies: 1,
+        paper_size: Some(paper_size),
+    };
+
+    let result = unsafe { print_self_test_with_hdc(hdc, &job) };
+    unsafe {
+        DeleteDC(hdc);
+    }
+
+    result.map(|_| PrintJobResult {
+        job_id: "gdi-self-test".to_string(),
+        status: PrintJobStatus::Completed,
+    })
+}
+
 unsafe fn print_bitmap_with_hdc(
     hdc: *mut std::ffi::c_void,
     job: &PrintBitmapJob,
@@ -93,6 +140,80 @@ unsafe fn print_bitmap_with_hdc(
     }
 
     print_result
+}
+
+unsafe fn print_self_test_with_hdc(
+    hdc: *mut std::ffi::c_void,
+    job: &PrintBitmapJob,
+) -> Result<(), String> {
+    let document_name = to_wide(&job.document_name);
+    let doc_info = DOCINFOW {
+        cbSize: mem::size_of::<DOCINFOW>() as i32,
+        lpszDocName: document_name.as_ptr(),
+        lpszOutput: ptr::null(),
+        lpszDatatype: ptr::null(),
+        fwType: 0,
+    };
+
+    if StartDocW(hdc, &doc_info) <= 0 {
+        return Err("GDI StartDoc 失败".to_string());
+    }
+
+    let result = (|| {
+        if StartPage(hdc) <= 0 {
+            return Err("GDI StartPage 失败".to_string());
+        }
+        draw_self_test(hdc)?;
+        if EndPage(hdc) <= 0 {
+            return Err("GDI EndPage 失败".to_string());
+        }
+        Ok(())
+    })();
+
+    if EndDoc(hdc) <= 0 {
+        return Err("GDI EndDoc 失败".to_string());
+    }
+
+    result
+}
+
+fn draw_self_test(hdc: *mut std::ffi::c_void) -> Result<(), String> {
+    let metrics = device_metrics(hdc)?;
+    let width = metrics.printable_width_px.max(1);
+    let height = metrics.printable_height_px.max(1);
+    unsafe {
+        PatBlt(hdc, 0, 0, width, height, WHITENESS);
+        let brush = GetStockObject(BLACK_BRUSH);
+        let old_brush = SelectObject(hdc, brush);
+        Rectangle(hdc, 4, 4, width.saturating_sub(4), height.saturating_sub(4));
+        SelectObject(hdc, old_brush);
+
+        SetBkMode(hdc, TRANSPARENT as i32);
+        SetTextColor(hdc, 0);
+        let font_name = to_wide("Microsoft YaHei");
+        let font = CreateFontW(
+            -48,
+            0,
+            0,
+            0,
+            FW_BOLD as i32,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET.into(),
+            OUT_DEFAULT_PRECIS.into(),
+            CLIP_DEFAULT_PRECIS.into(),
+            CLEARTYPE_QUALITY.into(),
+            DEFAULT_PITCH.into(),
+            font_name.as_ptr(),
+        );
+        let old_font = SelectObject(hdc, font);
+        let text = to_wide("GDI TEST 80x40");
+        TextOutW(hdc, 24, 24, text.as_ptr(), (text.len() - 1) as i32);
+        SelectObject(hdc, old_font);
+        DeleteObject(font);
+    }
+    Ok(())
 }
 
 fn draw_bitmap(hdc: *mut std::ffi::c_void, job: &PrintBitmapJob) -> Result<(), String> {

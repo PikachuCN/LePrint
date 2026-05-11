@@ -241,6 +241,20 @@ export async function createPrintJob(
   return response.json() as Promise<CreatePrintJobResponse>;
 }
 
+export async function printGdiSelfTest(
+  request: { printerName: string; paper: { widthMm: number; heightMm: number } },
+): Promise<CreatePrintJobResponse> {
+  const response = await fetch(`${baseUrl}/print/gdi-self-test`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+  });
+  if (!response.ok) {
+    throw new Error(await responseErrorMessage(response, `提交 GDI 自检页失败：${response.status}`));
+  }
+  return response.json() as Promise<CreatePrintJobResponse>;
+}
+
 export async function generateTemplate(
   request: GenerateTemplateRequest,
 ): Promise<GenerateTemplateResponse> {

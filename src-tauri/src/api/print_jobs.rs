@@ -66,6 +66,13 @@ pub struct PrintPaper {
     pub height_mm: f64,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GdiSelfTestRequest {
+    pub printer_name: String,
+    pub paper: PrintPaper,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreatePrintJobResponse {
@@ -100,6 +107,36 @@ pub async fn create(
     Json(request): Json<CreatePrintJobRequest>,
 ) -> Result<Json<CreatePrintJobResponse>, Response> {
     enqueue_print_job(state, request).await
+}
+
+pub async fn gdi_self_test(
+    Json(request): Json<GdiSelfTestRequest>,
+) -> Result<Json<CreatePrintJobResponse>, Response> {
+    if request.printer_name.trim().is_empty() {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            ErrorCode::InvalidData,
+            "请先选择打印机".to_string(),
+        ));
+    }
+
+    let printer_name = request.printer_name.clone();
+    let paper = PaperSize {
+        width_mm: request.paper.width_mm,
+        height_mm: request.paper.height_mm,
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(error) = crate::print::windows_gdi::print_gdi_self_test(&printer_name, paper) {
+            tracing::error!("GDI 自检页打印失败：{error}");
+        }
+    });
+
+    Ok(Json(CreatePrintJobResponse {
+        job_id: "gdi-self-test".to_string(),
+        status: PrintJobStatus::Queued,
+        total_items: 1,
+        copies: 1,
+    }))
 }
 
 pub async fn enqueue_print_job(
