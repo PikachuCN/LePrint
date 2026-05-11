@@ -688,15 +688,6 @@ export function DebugPrint() {
           导出最终 PNG
         </Button>
       </Space>
-      {previewUrl ? (
-        <div className="debug-preview-panel">
-          <Space wrap>
-            <Tag color="blue">预览纸张 {paperLabel(selectedPaper)}</Tag>
-            <Tag color="arcoblue">模板 {selectedTemplate ? paperLabel(createFallbackPaper(selectedTemplate.size.widthMm, selectedTemplate.size.heightMm)) : '-'}</Tag>
-          </Space>
-          <img className="debug-preview-image" src={previewUrl} alt="最终纸张预览" />
-        </div>
-      ) : null}
     </Space>
   );
 }

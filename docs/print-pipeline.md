@@ -35,7 +35,7 @@ Template/Data → HTML → WebView2 隐藏渲染 → Bitmap 位图 → 旋转/�
 5. 在最终位图上绘制 `debugGrid`。
 6. 预览、导出最终 PNG 和 GDI 打印都使用这张最终位图。
 
-`options.paper` 表示最终输出纸张，不表示旋转前模板尺寸。例如模板是 `40 x 80mm`，`rotation` 为 `90` 或 `270` 时，推荐纸张是 `80 x 40mm`。显式传入纸张后，校准用的 `scaleX / scaleY` 只改变标签图在这张纸上的占用，不会反过来撑大纸张；若缩放后超出纸张边界，超出部分会按纸张画布裁掉，便于真实校准。未传纸张时，后端才会按旋转和缩放后的标签外接尺寸自动推导纸张。未缩放的旋转后标签若已经大于纸张，后端会返回错误，不会静默压缩。
+`options.paper` 表示最终输出纸张，不表示旋转前模板尺寸。例如模板是 `40 x 80mm`，`rotation` 为 `90` 或 `270` 时，推荐纸张是 `80 x 40mm`。显式传入纸张后，校准用的 `scaleX / scaleY` 只改变标签图在这张纸上的占用，不会反过来撑大纸张；若标签或缩放后内容超出纸张边界，超出部分会按纸张画布裁掉，便于真实校准和定位纸张选择错误。未传纸张时，后端才会按旋转和缩放后的标签外接尺寸自动推导纸张。
 
 调试页已接入最终 PNG 导出能力。`POST /api/v1/templates/render/export` 会把当前渲染结果写入 `%TEMP%/LabelPrintServer/`，同时返回 `dataUrl`，便于对比预览图、最终位图和实际打印输出。
 
@@ -51,8 +51,8 @@ Template/Data → HTML → WebView2 隐藏渲染 → Bitmap 位图 → 旋转/�
 6. 根据打印机名调用 `CreateDCW`。
 7. 使用 `StartDocW` 创建打印文档。
 8. 对每份副本调用 `StartPage`。
-9. 将 RGBA 位图转换为 BGRA DIB。
-10. 从打印 DC 读取 `LOGPIXELSX / LOGPIXELSY`，按最终位图的物理毫米尺寸换算目标设备像素，并结合 `PHYSICALOFFSETX / PHYSICALOFFSETY` 从驱动声明的可打印原点开始使用 `StretchDIBits` 绘制。这样模板 DPI 和打印机 DPI 不一致时，物理尺寸仍保持不变。
+9. 将 RGBA 位图合成到白底，并转换为 24 位 BGR DIB。这里不把 alpha 通道直接交给驱动，避免部分标签机驱动把 32 位 DIB 当成空白或不支持的像素格式。
+10. 从打印 DC 读取 `LOGPIXELSX / LOGPIXELSY`，按最终位图的物理毫米尺寸换算目标设备像素，并从打印 DC 原点使用 `StretchDIBits` 绘制。打印 DC 的原点通常已经是驱动处理后的可打印区域原点，因此不额外叠加 `PHYSICALOFFSETX / PHYSICALOFFSETY`，避免图像被推到纸外。模板 DPI 和打印机 DPI 不一致时，物理尺寸仍保持不变。
 11. 调用 `EndPage` 和 `EndDoc` 完成任务。
 12. 通过 WebSocket 推送 `queued`、`rendering`、`spooling`、`printing`、`completed`、`failed` 或 `cancelled`。
 

@@ -218,7 +218,7 @@ fn draw_self_test(hdc: *mut std::ffi::c_void) -> Result<(), String> {
 
 fn draw_bitmap(hdc: *mut std::ffi::c_void, job: &PrintBitmapJob) -> Result<(), String> {
     let bitmap = &job.bitmap;
-    let bgra = rgba_to_bgra(&bitmap.rgba_bytes);
+    let dib = rgba_to_bgr24_dib(bitmap.width_px, bitmap.height_px, &bitmap.rgba_bytes)?;
     let metrics = device_metrics(hdc)?;
     let target = target_device_rect(&metrics, bitmap)?;
     let bitmap_info = BITMAPINFO {
@@ -227,9 +227,9 @@ fn draw_bitmap(hdc: *mut std::ffi::c_void, job: &PrintBitmapJob) -> Result<(), S
             biWidth: bitmap.width_px as i32,
             biHeight: -(bitmap.height_px as i32),
             biPlanes: 1,
-            biBitCount: 32,
+            biBitCount: 24,
             biCompression: BI_RGB,
-            biSizeImage: bitmap.width_px * bitmap.height_px * 4,
+            biSizeImage: (dib.stride * bitmap.height_px as usize) as u32,
             biXPelsPerMeter: dpi_to_pels_per_meter(bitmap.dpi_x),
             biYPelsPerMeter: dpi_to_pels_per_meter(bitmap.dpi_y),
             biClrUsed: 0,
@@ -239,6 +239,7 @@ fn draw_bitmap(hdc: *mut std::ffi::c_void, job: &PrintBitmapJob) -> Result<(), S
     };
 
     unsafe {
+        PatBlt(hdc, 0, 0, target.width_px, target.height_px, WHITENESS);
         SetStretchBltMode(hdc, STRETCH_HALFTONE);
     }
     let drawn = unsafe {
@@ -252,14 +253,14 @@ fn draw_bitmap(hdc: *mut std::ffi::c_void, job: &PrintBitmapJob) -> Result<(), S
             0,
             bitmap.width_px as i32,
             bitmap.height_px as i32,
-            bgra.as_ptr().cast(),
+            dib.bytes.as_ptr().cast(),
             &bitmap_info,
             DIB_RGB_COLORS,
             SRCCOPY,
         )
     };
 
-    if drawn == 0 {
+    if drawn <= 0 {
         return Err("GDI StretchDIBits 绘制失败".to_string());
     }
 
@@ -377,12 +378,44 @@ fn dpi_to_pels_per_meter(dpi: u32) -> i32 {
     (f64::from(dpi) / 0.0254).round() as i32
 }
 
-fn rgba_to_bgra(rgba: &[u8]) -> Vec<u8> {
-    let mut bgra = Vec::with_capacity(rgba.len());
-    for pixel in rgba.chunks_exact(4) {
-        bgra.extend_from_slice(&[pixel[2], pixel[1], pixel[0], pixel[3]]);
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Bgr24Dib {
+    bytes: Vec<u8>,
+    stride: usize,
+}
+
+fn rgba_to_bgr24_dib(width_px: u32, height_px: u32, rgba: &[u8]) -> Result<Bgr24Dib, String> {
+    let expected = width_px as usize * height_px as usize * 4;
+    if rgba.len() != expected {
+        return Err("位图尺寸和 RGBA 数据长度不匹配".to_string());
     }
-    bgra
+
+    let row_bytes = width_px as usize * 3;
+    let stride = row_bytes.div_ceil(4) * 4;
+    let mut bytes = vec![255_u8; stride * height_px as usize];
+    for y in 0..height_px as usize {
+        let source_row = y * width_px as usize * 4;
+        let target_row = y * stride;
+        for x in 0..width_px as usize {
+            let source = source_row + x * 4;
+            let target = target_row + x * 3;
+            let alpha = rgba[source + 3];
+            let red = composite_on_white(rgba[source], alpha);
+            let green = composite_on_white(rgba[source + 1], alpha);
+            let blue = composite_on_white(rgba[source + 2], alpha);
+            bytes[target] = blue;
+            bytes[target + 1] = green;
+            bytes[target + 2] = red;
+        }
+    }
+
+    Ok(Bgr24Dib { bytes, stride })
+}
+
+fn composite_on_white(channel: u8, alpha: u8) -> u8 {
+    let alpha = u16::from(alpha);
+    let channel = u16::from(channel);
+    ((channel * alpha + 255 * (255 - alpha) + 127) / 255) as u8
 }
 
 fn to_wide(value: &str) -> Vec<u16> {
@@ -551,5 +584,19 @@ mod tests {
 
         assert_eq!(target.width_px, 946);
         assert_eq!(target.height_px, 473);
+    }
+
+    #[test]
+    fn rgba_to_bgr24_dib_aligns_rows_and_removes_alpha() {
+        let rgba = vec![
+            255, 0, 0, 255, 0, 128, 0, 128, 0, 0, 255, 0, 10, 20, 30, 255,
+        ];
+        let dib = rgba_to_bgr24_dib(2, 2, &rgba).expect("转换 24 位 DIB 失败");
+
+        assert_eq!(dib.stride, 8);
+        assert_eq!(
+            dib.bytes,
+            vec![0, 0, 255, 127, 191, 127, 255, 255, 255, 255, 255, 30, 20, 10, 255, 255,]
+        );
     }
 }

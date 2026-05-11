@@ -90,9 +90,6 @@ pub fn transform_bitmap(
         current = mirror_y(&current)?;
     }
     current = rotate(&current, options.rotation)?;
-    if let Some(paper) = options.paper.as_ref() {
-        ensure_paper_can_contain_bitmap(&current, paper)?;
-    }
     if (options.scale_x - 1.0).abs() > f64::EPSILON || (options.scale_y - 1.0).abs() > f64::EPSILON
     {
         current = scale(&current, options.scale_x, options.scale_y)?;
@@ -164,27 +161,6 @@ pub fn resolve_output_paper(
         return Err("纸张宽高必须大于 0".to_string());
     }
     Ok(paper)
-}
-
-pub fn ensure_paper_can_contain_bitmap(
-    bitmap: &Bitmap,
-    requested_paper: &BitmapPaper,
-) -> Result<(), String> {
-    let label_size = bitmap_physical_size_mm(bitmap);
-    let tolerance_x_mm = px_to_mm(1, bitmap.dpi_x).max(0.2);
-    let tolerance_y_mm = px_to_mm(1, bitmap.dpi_y).max(0.2);
-    if requested_paper.width_mm + tolerance_x_mm < label_size.width_mm
-        || requested_paper.height_mm + tolerance_y_mm < label_size.height_mm
-    {
-        return Err(format!(
-            "纸张尺寸小于旋转后的标签尺寸：纸张 {} x {}mm，标签 {} x {}mm",
-            format_mm(requested_paper.width_mm),
-            format_mm(requested_paper.height_mm),
-            format_mm(label_size.width_mm),
-            format_mm(label_size.height_mm)
-        ));
-    }
-    Ok(())
 }
 
 pub fn recommended_paper_for_template(
@@ -495,15 +471,6 @@ fn mm_to_signed_px(mm: f64, dpi: u32) -> i32 {
     (mm / 25.4 * f64::from(dpi)).round() as i32
 }
 
-fn format_mm(value: f64) -> String {
-    if value.fract().abs() < f64::EPSILON {
-        format!("{}", value as i64)
-    } else {
-        let text = format!("{value:.2}");
-        text.trim_end_matches('0').trim_end_matches('.').to_string()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -635,9 +602,9 @@ mod tests {
     }
 
     #[test]
-    fn rejects_paper_smaller_than_transformed_label() {
+    fn clips_label_when_explicit_paper_is_smaller() {
         let bitmap = sample_bitmap_2x3();
-        let error = transform_bitmap(
+        let clipped = transform_bitmap(
             &bitmap,
             &BitmapTransformOptions {
                 paper: Some(BitmapPaper {
@@ -647,9 +614,11 @@ mod tests {
                 ..BitmapTransformOptions::default()
             },
         )
-        .expect_err("纸张小于标签时应失败");
+        .expect("纸张小于标签时应生成裁切后的纸张画布");
 
-        assert!(error.contains("纸张尺寸小于旋转后的标签尺寸"));
+        assert_eq!(clipped.width_px, 1);
+        assert_eq!(clipped.height_px, 1);
+        assert_eq!(red_values(&clipped), vec![1]);
     }
 
     #[test]

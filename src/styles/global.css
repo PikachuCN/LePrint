@@ -420,26 +420,6 @@ body {
   white-space: nowrap;
 }
 
-.debug-preview-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  align-items: flex-start;
-  max-width: 100%;
-  padding: 12px;
-  border: 1px solid #e5e6eb;
-  background: #ffffff;
-}
-
-.debug-preview-image {
-  display: block;
-  max-width: min(100%, 520px);
-  height: auto;
-  border: 1px solid #e5e6eb;
-  background: #ffffff;
-  object-fit: contain;
-}
-
 .debug-actions {
   row-gap: 8px;
 }
