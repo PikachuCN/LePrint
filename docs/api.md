@@ -646,11 +646,11 @@ Content-Type: application/json
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `imageFormat` | string | 当前固定为 `png` |
-| `widthPx` | number | 未传 `options.paper` 时为模板像素宽度；传入纸张时为纸张像素宽度 |
-| `heightPx` | number | 未传 `options.paper` 时为模板像素高度；传入纸张时为纸张像素高度 |
+| `widthPx` | number | 最终纸张位图像素宽度；未传 `options.paper` 时按旋转/缩放后的标签尺寸自动推导 |
+| `heightPx` | number | 最终纸张位图像素高度；未传 `options.paper` 时按旋转/缩放后的标签尺寸自动推导 |
 | `dataUrl` | string | 可直接赋给 `<img src>` 的 PNG dataUrl |
 
-`options` 当前支持调试网格、目标纸张、旋转、镜像、缩放、毫米偏移和像素裁剪。处理顺序是：先按模板自身尺寸渲染标签位图，再对标签位图做裁剪、镜像、旋转、缩放，最后如果传入 `options.paper`，会创建纸张尺寸的白底位图，并按 `offsetXmm / offsetYmm` 把标签图贴放到纸张画布上。打印任务复用同一套 BitmapOps。
+`options` 当前支持调试网格、目标纸张、旋转、镜像、缩放、毫米偏移和像素裁剪。处理顺序是：先按模板自身尺寸渲染标签位图，再对标签位图做裁剪、镜像、旋转、缩放，最后创建最终纸张尺寸的白底位图，并按 `offsetXmm / offsetYmm` 把标签图贴放到纸张画布上。`options.paper` 是最终纸张尺寸；如果不传，后端按旋转/缩放后的标签外接尺寸自动推导。模板 `40 x 80mm` 在 `rotation: 90` 或 `270` 时推荐纸张为 `80 x 40mm`。如果传入纸张小于旋转后的标签尺寸，会返回错误而不是静默压缩。
 
 ## POST /templates/render/export
 
@@ -749,7 +749,7 @@ Content-Type: application/json
 }
 ```
 
-`options.paper` 是本次打印任务的目标纸张尺寸，不会改变模板尺寸。打印链路会先按模板自身 `size` 渲染标签图，再按 `options.paper` 创建最终纸张位图，应用旋转、镜像、缩放和偏移后贴放标签图，最后把纸张大小的最终位图交给 Windows GDI。创建打印 DC 时仍会设置临时 `DEVMODE` 自定义纸张宽高，单位由毫米换算为 Windows 要求的 0.1mm。不同打印机驱动对自定义纸张支持差异较大，如果驱动拒绝该尺寸，任务可能返回 GDI 相关错误或仍按驱动默认纸张输出。
+`options.paper` 是本次打印任务的目标纸张尺寸，不会改变模板尺寸。打印链路会先按模板自身 `size` 渲染标签图，再应用裁剪、旋转、镜像、缩放，最后贴放到最终纸张位图。若不传 `options.paper`，后端按旋转/缩放后的标签外接尺寸推导纸张。创建打印 DC 时会设置临时 `DEVMODE` 自定义纸张宽高，单位由毫米换算为 Windows 要求的 0.1mm。GDI 绘制时会读取打印机 `LOGPIXELSX / LOGPIXELSY`，按最终纸张物理尺寸换算目标设备像素，避免模板 DPI 和打印机 DPI 不一致导致压缩或拉伸。不同打印机驱动对自定义纸张支持差异较大，如果驱动拒绝该尺寸，任务可能返回 GDI 相关错误或仍按驱动默认纸张输出。
 
 ## GET /print/jobs/{jobId}
 

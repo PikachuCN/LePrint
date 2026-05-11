@@ -61,6 +61,17 @@ pub fn mm_to_px(mm: f64, dpi: u32) -> u32 {
     (mm / 25.4 * f64::from(dpi)).round().max(1.0) as u32
 }
 
+pub fn px_to_mm(px: u32, dpi: u32) -> f64 {
+    f64::from(px) / f64::from(dpi.max(1)) * 25.4
+}
+
+pub fn bitmap_physical_size_mm(bitmap: &Bitmap) -> BitmapPaper {
+    BitmapPaper {
+        width_mm: px_to_mm(bitmap.width_px, bitmap.dpi_x),
+        height_mm: px_to_mm(bitmap.height_px, bitmap.dpi_y),
+    }
+}
+
 pub fn transform_bitmap(
     bitmap: &Bitmap,
     options: &BitmapTransformOptions,
@@ -83,25 +94,108 @@ pub fn transform_bitmap(
     {
         current = scale(&current, options.scale_x, options.scale_y)?;
     }
-    if let Some(paper) = &options.paper {
-        current = place_on_paper(
-            &current,
-            paper,
-            mm_to_signed_px(options.offset_x_mm, current.dpi_x),
-            mm_to_signed_px(options.offset_y_mm, current.dpi_y),
-        )?;
-    } else if options.offset_x_mm.abs() > f64::EPSILON || options.offset_y_mm.abs() > f64::EPSILON {
-        current = offset(
-            &current,
-            mm_to_signed_px(options.offset_x_mm, current.dpi_x),
-            mm_to_signed_px(options.offset_y_mm, current.dpi_y),
-        )?;
-    }
+    let paper = resolve_output_paper(&current, options.paper.as_ref())?;
+    current = place_on_paper(
+        &current,
+        &paper,
+        mm_to_signed_px(options.offset_x_mm, current.dpi_x),
+        mm_to_signed_px(options.offset_y_mm, current.dpi_y),
+    )?;
     if options.debug_grid {
         draw_debug_grid(&mut current)?;
     }
 
     Ok(current)
+}
+
+pub fn transform_bitmap_without_paper(
+    bitmap: &Bitmap,
+    options: &BitmapTransformOptions,
+) -> Result<Bitmap, String> {
+    validate_bitmap(bitmap)?;
+
+    let mut current = bitmap.clone();
+
+    if let Some(crop) = &options.crop {
+        current = crop_bitmap(&current, crop)?;
+    }
+    if options.mirror_x {
+        current = mirror_x(&current)?;
+    }
+    if options.mirror_y {
+        current = mirror_y(&current)?;
+    }
+    current = rotate(&current, options.rotation)?;
+    if (options.scale_x - 1.0).abs() > f64::EPSILON || (options.scale_y - 1.0).abs() > f64::EPSILON
+    {
+        current = scale(&current, options.scale_x, options.scale_y)?;
+    }
+
+    Ok(current)
+}
+
+pub fn place_bitmap_on_paper(
+    bitmap: &Bitmap,
+    options: &BitmapTransformOptions,
+) -> Result<Bitmap, String> {
+    let paper = resolve_output_paper(bitmap, options.paper.as_ref())?;
+    let mut current = place_on_paper(
+        bitmap,
+        &paper,
+        mm_to_signed_px(options.offset_x_mm, bitmap.dpi_x),
+        mm_to_signed_px(options.offset_y_mm, bitmap.dpi_y),
+    )?;
+    if options.debug_grid {
+        draw_debug_grid(&mut current)?;
+    }
+    Ok(current)
+}
+
+pub fn resolve_output_paper(
+    bitmap: &Bitmap,
+    requested_paper: Option<&BitmapPaper>,
+) -> Result<BitmapPaper, String> {
+    let label_size = bitmap_physical_size_mm(bitmap);
+    let paper = requested_paper.cloned().unwrap_or(label_size.clone());
+    if paper.width_mm <= 0.0 || paper.height_mm <= 0.0 {
+        return Err("纸张宽高必须大于 0".to_string());
+    }
+    if paper.width_mm + 0.01 < label_size.width_mm || paper.height_mm + 0.01 < label_size.height_mm
+    {
+        return Err(format!(
+            "纸张尺寸小于旋转后的标签尺寸：纸张 {} x {}mm，标签 {} x {}mm",
+            format_mm(paper.width_mm),
+            format_mm(paper.height_mm),
+            format_mm(label_size.width_mm),
+            format_mm(label_size.height_mm)
+        ));
+    }
+    Ok(paper)
+}
+
+pub fn recommended_paper_for_template(
+    width_mm: f64,
+    height_mm: f64,
+    rotation: u16,
+    scale_x: f64,
+    scale_y: f64,
+) -> Result<BitmapPaper, String> {
+    if width_mm <= 0.0 || height_mm <= 0.0 {
+        return Err("模板宽高必须大于 0".to_string());
+    }
+    if scale_x <= 0.0 || scale_y <= 0.0 {
+        return Err("位图缩放比例必须大于 0".to_string());
+    }
+    let (rotated_width, rotated_height) = match rotation {
+        0 | 180 => (width_mm, height_mm),
+        90 | 270 => (height_mm, width_mm),
+        _ => return Err("位图旋转角度仅支持 0、90、180、270".to_string()),
+    };
+
+    Ok(BitmapPaper {
+        width_mm: rotated_width * scale_x,
+        height_mm: rotated_height * scale_y,
+    })
 }
 
 pub fn bitmap_to_png_data_url(bitmap: &Bitmap) -> Result<String, String> {
@@ -241,31 +335,6 @@ fn scale(bitmap: &Bitmap, scale_x: f64, scale_y: f64) -> Result<Bitmap, String> 
             let source_x = ((f64::from(x) / scale_x).floor() as u32).min(bitmap.width_px - 1);
             let source_y = ((f64::from(y) / scale_y).floor() as u32).min(bitmap.height_px - 1);
             copy_pixel(bitmap, &mut output, source_x, source_y, x, y);
-        }
-    }
-
-    Ok(output)
-}
-
-fn offset(bitmap: &Bitmap, offset_x_px: i32, offset_y_px: i32) -> Result<Bitmap, String> {
-    let mut output = blank_bitmap(
-        bitmap.width_px,
-        bitmap.height_px,
-        bitmap.dpi_x,
-        bitmap.dpi_y,
-    );
-
-    for y in 0..bitmap.height_px {
-        for x in 0..bitmap.width_px {
-            let target_x = x as i32 + offset_x_px;
-            let target_y = y as i32 + offset_y_px;
-            if target_x >= 0
-                && target_y >= 0
-                && target_x < bitmap.width_px as i32
-                && target_y < bitmap.height_px as i32
-            {
-                copy_pixel(bitmap, &mut output, x, y, target_x as u32, target_y as u32);
-            }
         }
     }
 
@@ -412,6 +481,15 @@ fn mm_to_signed_px(mm: f64, dpi: u32) -> i32 {
     (mm / 25.4 * f64::from(dpi)).round() as i32
 }
 
+fn format_mm(value: f64) -> String {
+    if value.fract().abs() < f64::EPSILON {
+        format!("{}", value as i64)
+    } else {
+        let text = format!("{value:.2}");
+        text.trim_end_matches('0').trim_end_matches('.').to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -420,6 +498,23 @@ mod tests {
     fn converts_mm_to_px() {
         assert_eq!(mm_to_px(50.0, 203), 400);
         assert_eq!(mm_to_px(30.0, 203), 240);
+    }
+
+    #[test]
+    fn recommends_rotated_paper_size() {
+        let normal =
+            recommended_paper_for_template(40.0, 80.0, 0, 1.0, 1.0).expect("推导 0 度纸张失败");
+        let rotated =
+            recommended_paper_for_template(40.0, 80.0, 90, 1.0, 1.0).expect("推导 90 度纸张失败");
+        let rotated_back =
+            recommended_paper_for_template(40.0, 80.0, 270, 1.0, 1.0).expect("推导 270 度纸张失败");
+
+        assert_eq!(normal.width_mm, 40.0);
+        assert_eq!(normal.height_mm, 80.0);
+        assert_eq!(rotated.width_mm, 80.0);
+        assert_eq!(rotated.height_mm, 40.0);
+        assert_eq!(rotated_back.width_mm, 80.0);
+        assert_eq!(rotated_back.height_mm, 40.0);
     }
 
     #[test]
@@ -491,6 +586,47 @@ mod tests {
             red_values(&placed),
             vec![255, 1, 2, 255, 255, 3, 4, 255, 255, 5, 6, 255]
         );
+    }
+
+    #[test]
+    fn rotated_label_defaults_to_rotated_paper_canvas() {
+        let bitmap = Bitmap {
+            width_px: mm_to_px(40.0, 203),
+            height_px: mm_to_px(80.0, 203),
+            dpi_x: 203,
+            dpi_y: 203,
+            rgba_bytes: vec![255; mm_to_px(40.0, 203) as usize * mm_to_px(80.0, 203) as usize * 4],
+        };
+
+        let transformed = transform_bitmap(
+            &bitmap,
+            &BitmapTransformOptions {
+                rotation: 90,
+                ..BitmapTransformOptions::default()
+            },
+        )
+        .expect("旋转并推导纸张失败");
+
+        assert_eq!(transformed.width_px, mm_to_px(80.0, 203));
+        assert_eq!(transformed.height_px, mm_to_px(40.0, 203));
+    }
+
+    #[test]
+    fn rejects_paper_smaller_than_transformed_label() {
+        let bitmap = sample_bitmap_2x3();
+        let error = transform_bitmap(
+            &bitmap,
+            &BitmapTransformOptions {
+                paper: Some(BitmapPaper {
+                    width_mm: 25.4,
+                    height_mm: 25.4,
+                }),
+                ..BitmapTransformOptions::default()
+            },
+        )
+        .expect_err("纸张小于标签时应失败");
+
+        assert!(error.contains("纸张尺寸小于旋转后的标签尺寸"));
     }
 
     fn sample_bitmap_2x3() -> Bitmap {

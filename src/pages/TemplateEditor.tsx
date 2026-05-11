@@ -39,7 +39,7 @@ import {
   previewTemplate,
   saveTemplate,
 } from '../api/client';
-import { createFallbackPaper, paperLabel } from '../api/printerPaper';
+import { createFallbackPaper, paperLabel, rotatedPaperSize } from '../api/printerPaper';
 import type { LabelTemplate, PrinterInfo } from '../api/types';
 
 const { Paragraph, Text } = Typography;
@@ -112,6 +112,14 @@ export function TemplateEditor() {
     () => createFallbackPaper(activeTemplate?.size.widthMm ?? 50, activeTemplate?.size.heightMm ?? 30),
     [activeTemplate],
   );
+  const printPaper = useMemo(() => {
+    const size = rotatedPaperSize(
+      activeTemplate?.size.widthMm ?? 50,
+      activeTemplate?.size.heightMm ?? 30,
+      activeTemplate?.layout.rotation ?? 0,
+    );
+    return createFallbackPaper(size.widthMm, size.heightMm);
+  }, [activeTemplate]);
   const components = useMemo(
     () => activeTemplate?.components.map((component, index) => normalizeComponent(component, index)) ?? [],
     [activeTemplate],
@@ -316,8 +324,8 @@ export function TemplateEditor() {
           debugGrid: false,
           dpi: activeTemplate.size.dpi,
           paper: {
-            widthMm: previewPaper.widthMm,
-            heightMm: previewPaper.heightMm,
+            widthMm: printPaper.widthMm,
+            heightMm: printPaper.heightMm,
           },
           rotation: activeTemplate.layout.rotation,
           mirrorX: activeTemplate.layout.mirrorX,
@@ -711,6 +719,7 @@ export function TemplateEditor() {
             <Space wrap>
               <Tag color="blue">标签尺寸 {paperLabel(previewPaper)}</Tag>
               <Tag color="green">预览纸张跟随标签尺寸</Tag>
+              <Tag color="orange">测试打印纸张 {paperLabel(printPaper)}</Tag>
             </Space>
             <Spin loading={loadingTemplates}>
               {activeTemplate && canvasMetrics ? (
@@ -805,7 +814,7 @@ export function TemplateEditor() {
           </Tabs>
         </Card>
         <Card title="测试数据" className="editor-panel">
-          <Paragraph type="secondary">预览和测试打印都按当前模板尺寸提交纸张参数；真实纸张映射和校准请在调试校准页处理。</Paragraph>
+          <Paragraph type="secondary">预览按模板原始尺寸；测试打印会按整体旋转后的标签外接尺寸提交纸张参数。</Paragraph>
           <Space direction="vertical" className="page-stack" style={{ marginBottom: 12 }}>
             <Select
               value={printerName || undefined}
@@ -819,7 +828,7 @@ export function TemplateEditor() {
                 </Select.Option>
               ))}
             </Select>
-            <Tag color="blue">提交纸张：{paperLabel(previewPaper)}</Tag>
+            <Tag color="blue">提交纸张：{paperLabel(printPaper)}</Tag>
           </Space>
           <Input.TextArea
             value={testData}

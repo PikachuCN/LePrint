@@ -17,7 +17,10 @@ use crate::{
         winspool::WindowsPrinterBackend,
     },
     render::{
-        bitmap_ops::{transform_bitmap, BitmapCrop, BitmapPaper, BitmapTransformOptions},
+        bitmap_ops::{
+            bitmap_physical_size_mm, place_bitmap_on_paper, recommended_paper_for_template,
+            transform_bitmap_without_paper, BitmapCrop, BitmapPaper, BitmapTransformOptions,
+        },
         webview_capture::render_template_bitmap,
     },
     storage::db::StoredPrintJob,
@@ -211,7 +214,19 @@ fn run_print_job(
                 data,
                 request.options.debug_grid,
             )?;
-            let bitmap = transform_bitmap(&bitmap, &bitmap_options(&request.options))?;
+            let mut options = bitmap_options(&request.options);
+            if options.paper.is_none() && options.crop.is_none() {
+                options.paper = Some(recommended_paper_for_template(
+                    template.size.width_mm,
+                    template.size.height_mm,
+                    options.rotation,
+                    options.scale_x,
+                    options.scale_y,
+                )?);
+            }
+            let label_bitmap = transform_bitmap_without_paper(&bitmap, &options)?;
+            let bitmap = place_bitmap_on_paper(&label_bitmap, &options)?;
+            let paper_size = bitmap_physical_size_mm(&bitmap);
             drop(render_permit);
             rendered_items += 1;
             update_job(
@@ -233,9 +248,9 @@ fn run_print_job(
                 document_name: format!("LabelPrintServer {job_id}"),
                 bitmap,
                 copies: request.copies.max(1),
-                paper_size: request.options.paper.as_ref().map(|paper| PaperSize {
-                    width_mm: paper.width_mm,
-                    height_mm: paper.height_mm,
+                paper_size: Some(PaperSize {
+                    width_mm: paper_size.width_mm,
+                    height_mm: paper_size.height_mm,
                 }),
             })?;
             printed_items += 1;
@@ -439,6 +454,11 @@ fn resolve_template(
 }
 
 fn bitmap_options(options: &PrintJobOptions) -> BitmapTransformOptions {
+    let resolved_paper = options.paper.as_ref().map(|paper| BitmapPaper {
+        width_mm: paper.width_mm,
+        height_mm: paper.height_mm,
+    });
+
     BitmapTransformOptions {
         rotation: options.rotation.unwrap_or(0),
         mirror_x: options.mirror_x.unwrap_or(false),
@@ -447,10 +467,7 @@ fn bitmap_options(options: &PrintJobOptions) -> BitmapTransformOptions {
         scale_y: options.scale_y.unwrap_or(1.0),
         offset_x_mm: options.offset_x_mm.unwrap_or(0.0),
         offset_y_mm: options.offset_y_mm.unwrap_or(0.0),
-        paper: options.paper.as_ref().map(|paper| BitmapPaper {
-            width_mm: paper.width_mm,
-            height_mm: paper.height_mm,
-        }),
+        paper: resolved_paper,
         crop: options.crop.as_ref().map(|crop| BitmapCrop {
             x_px: crop.x_px,
             y_px: crop.y_px,

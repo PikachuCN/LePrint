@@ -32,6 +32,7 @@ import {
   paperLabel,
   paperSizeKey,
   printableAreaForPaper,
+  rotatedPaperSize,
   toSupportedDpi,
 } from '../api/printerPaper';
 import type {
@@ -108,6 +109,23 @@ export function DebugPrint() {
     };
   }, [selectedPaper]);
   const selectedTemplate = templates.find((template) => template.id === selectedTemplateId);
+  const rotatedTemplateSize = useMemo(
+    () =>
+      rotatedPaperSize(
+        selectedTemplate?.size.widthMm ?? defaultPaper.widthMm,
+        selectedTemplate?.size.heightMm ?? defaultPaper.heightMm,
+        calibration.rotation,
+        calibration.scaleX,
+        calibration.scaleY,
+      ),
+    [
+      calibration.rotation,
+      calibration.scaleX,
+      calibration.scaleY,
+      selectedTemplate?.size.heightMm,
+      selectedTemplate?.size.widthMm,
+    ],
+  );
   const debugComponents = useMemo(
     () =>
       selectedTemplate?.components
@@ -151,6 +169,17 @@ export function DebugPrint() {
     }
     void loadSavedCalibration(calibration.printerName, calibration.paperKey, calibration.dpi);
   }, [calibration.printerName, calibration.paperKey, calibration.dpi]);
+
+  useEffect(() => {
+    if (!isCustomPaper) {
+      return;
+    }
+    setCustomPaperSize({
+      widthMm: roundMm(rotatedTemplateSize.widthMm),
+      heightMm: roundMm(rotatedTemplateSize.heightMm),
+    });
+    setSelectedPaperId(customPaperId(rotatedTemplateSize.widthMm, rotatedTemplateSize.heightMm));
+  }, [isCustomPaper, rotatedTemplateSize.heightMm, rotatedTemplateSize.widthMm]);
 
   async function loadPrinters() {
     setLoadingPrinters(true);
@@ -302,6 +331,13 @@ export function DebugPrint() {
     setCalibration(createDefaultCalibration(calibration.printerName, selectedPaper.id, calibration.dpi));
   }
 
+  function useRecommendedCustomPaper() {
+    const widthMm = roundMm(rotatedTemplateSize.widthMm);
+    const heightMm = roundMm(rotatedTemplateSize.heightMm);
+    setCustomPaperSize({ widthMm, heightMm });
+    updatePaper(customPaperId(widthMm, heightMm));
+  }
+
   async function loadPreview() {
     setLoading(true);
     try {
@@ -447,6 +483,9 @@ export function DebugPrint() {
               >
                 刷新纸张
               </Button>
+              <Button size="mini" onClick={useRecommendedCustomPaper}>
+                使用旋转后标签尺寸
+              </Button>
             </Space>
             {isCustomPaper ? (
               <Grid.Row gutter={12}>
@@ -573,7 +612,10 @@ export function DebugPrint() {
               <Tag color="cyan">
                 模板 {selectedTemplate ? `${selectedTemplate.size.widthMm} x ${selectedTemplate.size.heightMm}mm` : '-'}
               </Tag>
-              <Tag color="blue">纸张 {paperLabel(selectedPaper)}</Tag>
+              <Tag color="orange">
+                旋转后标签 {formatMm(rotatedTemplateSize.widthMm)} x {formatMm(rotatedTemplateSize.heightMm)}mm
+              </Tag>
+              <Tag color="blue">最终纸张 {paperLabel(selectedPaper)}</Tag>
               <Tag color="green">1mm 网格</Tag>
               <Tag color="orange">5mm 加粗</Tag>
               <Tag color="purple">可打印区域</Tag>
@@ -724,9 +766,17 @@ function numberValue(value: unknown) {
 }
 
 function customPaperId(widthMm: number, heightMm: number) {
-  return `${customPaperPrefix}${paperSizeKey(widthMm, heightMm)}`;
+  return `${customPaperPrefix}${paperSizeKey(roundMm(widthMm), roundMm(heightMm))}`;
 }
 
 function isCustomPaperId(paperId: string) {
   return paperId.startsWith(customPaperPrefix);
+}
+
+function roundMm(value: number) {
+  return Math.round(value * 100) / 100;
+}
+
+function formatMm(value: number) {
+  return Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/\.?0+$/, '');
 }

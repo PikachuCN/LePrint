@@ -2,8 +2,9 @@ use std::{mem, ptr};
 
 use windows_sys::Win32::{
     Graphics::Gdi::{
-        CreateDCW, DeleteDC, StretchDIBits, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DEVMODEW,
-        DIB_RGB_COLORS, DMPAPER_USER, DM_PAPERLENGTH, DM_PAPERSIZE, DM_PAPERWIDTH, SRCCOPY,
+        CreateDCW, DeleteDC, GetDeviceCaps, SetStretchBltMode, StretchDIBits, BITMAPINFO,
+        BITMAPINFOHEADER, BI_RGB, DEVMODEW, DIB_RGB_COLORS, DMPAPER_USER, DM_PAPERLENGTH,
+        DM_PAPERSIZE, DM_PAPERWIDTH, LOGPIXELSX, LOGPIXELSY, SRCCOPY, STRETCH_HALFTONE,
     },
     Storage::Xps::{EndDoc, EndPage, StartDocW, StartPage, DOCINFOW},
 };
@@ -91,6 +92,7 @@ unsafe fn print_bitmap_with_hdc(
 fn draw_bitmap(hdc: *mut std::ffi::c_void, job: &PrintBitmapJob) -> Result<(), String> {
     let bitmap = &job.bitmap;
     let bgra = rgba_to_bgra(&bitmap.rgba_bytes);
+    let target = target_device_rect(hdc, bitmap)?;
     let bitmap_info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -100,21 +102,24 @@ fn draw_bitmap(hdc: *mut std::ffi::c_void, job: &PrintBitmapJob) -> Result<(), S
             biBitCount: 32,
             biCompression: BI_RGB,
             biSizeImage: bitmap.width_px * bitmap.height_px * 4,
-            biXPelsPerMeter: 0,
-            biYPelsPerMeter: 0,
+            biXPelsPerMeter: dpi_to_pels_per_meter(bitmap.dpi_x),
+            biYPelsPerMeter: dpi_to_pels_per_meter(bitmap.dpi_y),
             biClrUsed: 0,
             biClrImportant: 0,
         },
         bmiColors: [Default::default()],
     };
 
+    unsafe {
+        SetStretchBltMode(hdc, STRETCH_HALFTONE);
+    }
     let drawn = unsafe {
         StretchDIBits(
             hdc,
             0,
             0,
-            bitmap.width_px as i32,
-            bitmap.height_px as i32,
+            target.width_px,
+            target.height_px,
             0,
             0,
             bitmap.width_px as i32,
@@ -131,6 +136,56 @@ fn draw_bitmap(hdc: *mut std::ffi::c_void, job: &PrintBitmapJob) -> Result<(), S
     }
 
     Ok(())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct DeviceRect {
+    width_px: i32,
+    height_px: i32,
+}
+
+fn target_device_rect(
+    hdc: *mut std::ffi::c_void,
+    bitmap: &crate::render::bitmap_ops::Bitmap,
+) -> Result<DeviceRect, String> {
+    let printer_dpi_x = unsafe { GetDeviceCaps(hdc, LOGPIXELSX as i32) };
+    let printer_dpi_y = unsafe { GetDeviceCaps(hdc, LOGPIXELSY as i32) };
+    if printer_dpi_x <= 0 || printer_dpi_y <= 0 {
+        return Err("读取打印机 DPI 失败".to_string());
+    }
+
+    Ok(target_device_rect_for_dpi(
+        bitmap.width_px,
+        bitmap.height_px,
+        bitmap.dpi_x,
+        bitmap.dpi_y,
+        printer_dpi_x as u32,
+        printer_dpi_y as u32,
+    ))
+}
+
+fn target_device_rect_for_dpi(
+    bitmap_width_px: u32,
+    bitmap_height_px: u32,
+    bitmap_dpi_x: u32,
+    bitmap_dpi_y: u32,
+    printer_dpi_x: u32,
+    printer_dpi_y: u32,
+) -> DeviceRect {
+    DeviceRect {
+        width_px: scale_device_px(bitmap_width_px, bitmap_dpi_x, printer_dpi_x),
+        height_px: scale_device_px(bitmap_height_px, bitmap_dpi_y, printer_dpi_y),
+    }
+}
+
+fn scale_device_px(bitmap_px: u32, bitmap_dpi: u32, printer_dpi: u32) -> i32 {
+    (f64::from(bitmap_px) / f64::from(bitmap_dpi.max(1)) * f64::from(printer_dpi.max(1)))
+        .round()
+        .max(1.0) as i32
+}
+
+fn dpi_to_pels_per_meter(dpi: u32) -> i32 {
+    (f64::from(dpi) / 0.0254).round() as i32
 }
 
 fn rgba_to_bgra(rgba: &[u8]) -> Vec<u8> {
@@ -187,5 +242,13 @@ mod tests {
             assert_eq!(printer_fields.dmPaperWidth, 500);
             assert_eq!(printer_fields.dmPaperLength, 300);
         }
+    }
+
+    #[test]
+    fn target_device_rect_uses_printer_dpi() {
+        let target = target_device_rect_for_dpi(640, 320, 203, 203, 300, 300);
+
+        assert_eq!(target.width_px, 946);
+        assert_eq!(target.height_px, 473);
     }
 }
