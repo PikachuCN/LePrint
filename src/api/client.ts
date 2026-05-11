@@ -155,7 +155,7 @@ export async function previewTemplate(
     body: JSON.stringify(request),
   });
   if (!response.ok) {
-    throw new Error(`预览模板失败：${response.status}`);
+    throw new Error(await responseErrorMessage(response, `预览模板失败：${response.status}`));
   }
   return response.json() as Promise<TemplatePreviewResponse>;
 }
@@ -169,7 +169,7 @@ export async function exportRenderedPng(
     body: JSON.stringify(request),
   });
   if (!response.ok) {
-    throw new Error(`导出最终 PNG 失败：${response.status}`);
+    throw new Error(await responseErrorMessage(response, `导出最终 PNG 失败：${response.status}`));
   }
   return response.json() as Promise<RenderExportResponse>;
 }
@@ -236,7 +236,7 @@ export async function createPrintJob(
     body: JSON.stringify(request),
   });
   if (!response.ok) {
-    throw new Error(`创建打印任务失败：${response.status}`);
+    throw new Error(await responseErrorMessage(response, `创建打印任务失败：${response.status}`));
   }
   return response.json() as Promise<CreatePrintJobResponse>;
 }
@@ -275,4 +275,21 @@ export async function saveAiSettings(
     throw new Error(`保存 AI 设置失败：${response.status}`);
   }
   return response.json() as Promise<AiSettingsResponse>;
+}
+
+async function responseErrorMessage(response: Response, fallback: string) {
+  try {
+    const payload = (await response.json()) as { error?: { message?: string; code?: string } };
+    const message = payload.error?.message;
+    const code = payload.error?.code;
+    if (message && code) {
+      return `${message}（${code}）`;
+    }
+    if (message) {
+      return message;
+    }
+  } catch {
+    // 旧接口或网关错误可能不是 JSON，这里保留调用方原始状态码。
+  }
+  return fallback;
 }

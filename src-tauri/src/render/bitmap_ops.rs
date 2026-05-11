@@ -160,7 +160,10 @@ pub fn resolve_output_paper(
     if paper.width_mm <= 0.0 || paper.height_mm <= 0.0 {
         return Err("纸张宽高必须大于 0".to_string());
     }
-    if paper.width_mm + 0.01 < label_size.width_mm || paper.height_mm + 0.01 < label_size.height_mm
+    let tolerance_x_mm = px_to_mm(1, bitmap.dpi_x).max(0.2);
+    let tolerance_y_mm = px_to_mm(1, bitmap.dpi_y).max(0.2);
+    if paper.width_mm + tolerance_x_mm < label_size.width_mm
+        || paper.height_mm + tolerance_y_mm < label_size.height_mm
     {
         return Err(format!(
             "纸张尺寸小于旋转后的标签尺寸：纸张 {} x {}mm，标签 {} x {}mm",
