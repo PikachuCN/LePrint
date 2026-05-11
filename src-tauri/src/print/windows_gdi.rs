@@ -4,11 +4,11 @@ use windows_sys::Win32::{
     Graphics::Gdi::{
         CreateDCW, CreateFontW, DeleteDC, DeleteObject, GetDeviceCaps, GetStockObject, LineTo,
         MoveToEx, PatBlt, Rectangle, SelectObject, SetBkMode, SetDIBitsToDevice, SetMapMode,
-        SetTextColor, TextOutW, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLACK_PEN, CLEARTYPE_QUALITY,
-        CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH, DEVMODEW, DIB_RGB_COLORS,
-        DMORIENT_LANDSCAPE, DMORIENT_PORTRAIT, DM_IN_BUFFER, DM_ORIENTATION, DM_OUT_BUFFER,
-        DM_PAPERLENGTH, DM_PAPERWIDTH, FW_BOLD, HORZRES, LOGPIXELSX, LOGPIXELSY, MM_TEXT,
-        NULL_BRUSH, OUT_DEFAULT_PRECIS, PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY,
+        SetTextColor, TextOutW, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLACKNESS, BLACK_PEN,
+        CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH, DEVMODEW,
+        DIB_RGB_COLORS, DMORIENT_LANDSCAPE, DMORIENT_PORTRAIT, DM_IN_BUFFER, DM_ORIENTATION,
+        DM_OUT_BUFFER, DM_PAPERLENGTH, DM_PAPERWIDTH, FW_BOLD, HORZRES, LOGPIXELSX, LOGPIXELSY,
+        MM_TEXT, NULL_BRUSH, OUT_DEFAULT_PRECIS, PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY,
         PHYSICALWIDTH, TRANSPARENT, VERTRES, WHITENESS,
     },
     Graphics::Printing::{
@@ -286,8 +286,11 @@ fn draw_bitmap(hdc: *mut std::ffi::c_void, job: &PrintBitmapJob) -> Result<(), S
     };
 
     if lines <= 0 {
-        return Err("GDI SetDIBitsToDevice 绘制失败".to_string());
+        tracing::warn!("GDI SetDIBitsToDevice 返回失败，继续使用基础 GDI 黑白栅格绘制");
+    } else {
+        tracing::info!("GDI SetDIBitsToDevice 已提交 {lines} 行");
     }
+    draw_monochrome_runs(hdc, &device_bitmap)?;
 
     Ok(())
 }
@@ -499,6 +502,74 @@ fn scale_bitmap_to_device_dpi(
         dpi_y: bitmap.dpi_y,
         rgba_bytes,
     })
+}
+
+fn draw_monochrome_runs(
+    hdc: *mut std::ffi::c_void,
+    bitmap: &crate::render::bitmap_ops::Bitmap,
+) -> Result<(), String> {
+    let runs = monochrome_black_runs(bitmap, 210)?;
+    tracing::info!("使用基础 GDI 绘制黑色 run：{} 段", runs.len());
+    for run in runs {
+        let ok = unsafe { PatBlt(hdc, run.x, run.y, run.width, 1, BLACKNESS) };
+        if ok == 0 {
+            return Err("GDI 黑白栅格绘制失败".to_string());
+        }
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct BlackRun {
+    x: i32,
+    y: i32,
+    width: i32,
+}
+
+fn monochrome_black_runs(
+    bitmap: &crate::render::bitmap_ops::Bitmap,
+    threshold: u16,
+) -> Result<Vec<BlackRun>, String> {
+    if bitmap.rgba_bytes.len() != bitmap.width_px as usize * bitmap.height_px as usize * 4 {
+        return Err("位图尺寸和 RGBA 数据长度不匹配".to_string());
+    }
+
+    let mut runs = Vec::new();
+    for y in 0..bitmap.height_px {
+        let mut run_start: Option<u32> = None;
+        for x in 0..bitmap.width_px {
+            let index = ((y * bitmap.width_px + x) * 4) as usize;
+            let red = composite_on_white(bitmap.rgba_bytes[index], bitmap.rgba_bytes[index + 3]);
+            let green =
+                composite_on_white(bitmap.rgba_bytes[index + 1], bitmap.rgba_bytes[index + 3]);
+            let blue =
+                composite_on_white(bitmap.rgba_bytes[index + 2], bitmap.rgba_bytes[index + 3]);
+            let luminance =
+                (u32::from(red) * 299 + u32::from(green) * 587 + u32::from(blue) * 114) / 1000;
+            let is_black = luminance < u32::from(threshold);
+            match (run_start, is_black) {
+                (None, true) => run_start = Some(x),
+                (Some(start), false) => {
+                    runs.push(BlackRun {
+                        x: start as i32,
+                        y: y as i32,
+                        width: (x - start) as i32,
+                    });
+                    run_start = None;
+                }
+                _ => {}
+            }
+        }
+        if let Some(start) = run_start {
+            runs.push(BlackRun {
+                x: start as i32,
+                y: y as i32,
+                width: (bitmap.width_px - start) as i32,
+            });
+        }
+    }
+
+    Ok(runs)
 }
 
 fn composite_on_white(channel: u8, alpha: u8) -> u8 {
@@ -744,5 +815,47 @@ mod tests {
         assert_eq!(scaled.width_px, 4);
         assert_eq!(scaled.height_px, 2);
         assert_eq!(red_values, vec![10, 10, 20, 20, 30, 30, 40, 40]);
+    }
+
+    #[test]
+    fn monochrome_black_runs_merges_contiguous_black_pixels() {
+        let bitmap = crate::render::bitmap_ops::Bitmap {
+            width_px: 5,
+            height_px: 2,
+            dpi_x: 203,
+            dpi_y: 203,
+            rgba_bytes: vec![
+                255, 255, 255, 255, 0, 0, 0, 255, 20, 20, 20, 255, 255, 255, 255, 255, 0, 0, 0,
+                255, 30, 30, 30, 255, 30, 30, 30, 255, 255, 255, 255, 255, 255, 255, 255, 255, 40,
+                40, 40, 255,
+            ],
+        };
+        let runs = monochrome_black_runs(&bitmap, 210).expect("生成黑色 run 失败");
+
+        assert_eq!(
+            runs,
+            vec![
+                BlackRun {
+                    x: 1,
+                    y: 0,
+                    width: 2,
+                },
+                BlackRun {
+                    x: 4,
+                    y: 0,
+                    width: 1,
+                },
+                BlackRun {
+                    x: 0,
+                    y: 1,
+                    width: 2,
+                },
+                BlackRun {
+                    x: 4,
+                    y: 1,
+                    width: 1,
+                },
+            ]
+        );
     }
 }
