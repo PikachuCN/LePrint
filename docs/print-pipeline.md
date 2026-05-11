@@ -47,12 +47,12 @@ Template/Data → HTML → WebView2 隐藏渲染 → Bitmap 位图 → 旋转/�
 2. 后台 worker 进入 `rendering` 状态。
 3. 渲染阶段通过全局 `RenderLimiter` 限流，默认同一时间只允许一个标签执行 HTML 构建、位图渲染和 BitmapOps。
 4. 渲染完成后释放限流许可，随后进入 `spooling`。
-5. BitmapOps 生成最终纸张位图；随后把最终纸张毫米尺寸换算为 Windows `DEVMODE` 使用的 0.1mm，并通过 `DMPAPER_USER`、`dmPaperWidth`、`dmPaperLength` 作为本次打印 DC 的自定义纸张。
+5. BitmapOps 生成最终纸张位图；随后通过 `OpenPrinterW` 和 `DocumentPropertiesW` 读取驱动默认 `DEVMODE`，再把最终纸张毫米尺寸换算为 Windows `DEVMODE` 使用的 0.1mm，写入 `dmPaperWidth`、`dmPaperLength` 和 `dmOrientation`，并再次交给驱动合并校验。
 6. 根据打印机名调用 `CreateDCW`。
 7. 使用 `StartDocW` 创建打印文档。
 8. 对每份副本调用 `StartPage`。
 9. 将 RGBA 位图转换为 BGRA DIB。
-10. 从打印 DC 读取 `LOGPIXELSX / LOGPIXELSY`，按最终位图的物理毫米尺寸换算目标设备像素，再使用 `StretchDIBits` 绘制到打印 DC。这样模板 DPI 和打印机 DPI 不一致时，物理尺寸仍保持不变。
+10. 从打印 DC 读取 `LOGPIXELSX / LOGPIXELSY`，按最终位图的物理毫米尺寸换算目标设备像素，并结合 `PHYSICALOFFSETX / PHYSICALOFFSETY` 从驱动声明的可打印原点开始使用 `StretchDIBits` 绘制。这样模板 DPI 和打印机 DPI 不一致时，物理尺寸仍保持不变。
 11. 调用 `EndPage` 和 `EndDoc` 完成任务。
 12. 通过 WebSocket 推送 `queued`、`rendering`、`spooling`、`printing`、`completed`、`failed` 或 `cancelled`。
 
