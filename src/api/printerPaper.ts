@@ -30,16 +30,14 @@ export function rotatedPaperSize(
   widthMm: number,
   heightMm: number,
   rotation: unknown,
-  scaleX = 1,
-  scaleY = 1,
 ) {
   const normalizedRotation = Number(rotation);
   const swapsAxis = normalizedRotation === 90 || normalizedRotation === 270;
   const rotatedWidthMm = swapsAxis ? heightMm : widthMm;
   const rotatedHeightMm = swapsAxis ? widthMm : heightMm;
   return {
-    widthMm: rotatedWidthMm * scaleX,
-    heightMm: rotatedHeightMm * scaleY,
+    widthMm: rotatedWidthMm,
+    heightMm: rotatedHeightMm,
   };
 }
 

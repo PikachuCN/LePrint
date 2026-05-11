@@ -3,8 +3,9 @@ use std::{mem, ptr};
 use windows_sys::Win32::{
     Graphics::Gdi::{
         CreateDCW, DeleteDC, GetDeviceCaps, SetStretchBltMode, StretchDIBits, BITMAPINFO,
-        BITMAPINFOHEADER, BI_RGB, DEVMODEW, DIB_RGB_COLORS, DMPAPER_USER, DM_PAPERLENGTH,
-        DM_PAPERSIZE, DM_PAPERWIDTH, LOGPIXELSX, LOGPIXELSY, SRCCOPY, STRETCH_HALFTONE,
+        BITMAPINFOHEADER, BI_RGB, DEVMODEW, DIB_RGB_COLORS, DMORIENT_LANDSCAPE, DMORIENT_PORTRAIT,
+        DM_ORIENTATION, DM_PAPERLENGTH, DM_PAPERWIDTH, LOGPIXELSX, LOGPIXELSY, SRCCOPY,
+        STRETCH_HALFTONE,
     },
     Storage::Xps::{EndDoc, EndPage, StartDocW, StartPage, DOCINFOW},
 };
@@ -205,18 +206,27 @@ fn custom_paper_devmode(paper_size: &paper::PaperSize) -> Result<DEVMODEW, Strin
     let length = paper::mm_to_devmode_tenths(paper_size.height_mm)?;
     let mut devmode = DEVMODEW {
         dmSize: mem::size_of::<DEVMODEW>() as u16,
-        dmFields: DM_PAPERSIZE | DM_PAPERWIDTH | DM_PAPERLENGTH,
+        dmFields: DM_ORIENTATION | DM_PAPERWIDTH | DM_PAPERLENGTH,
         ..DEVMODEW::default()
     };
 
     unsafe {
         let printer_fields = &mut devmode.Anonymous1.Anonymous1;
-        printer_fields.dmPaperSize = DMPAPER_USER as i16;
+        // 自定义纸张通过宽高表达时，dmPaperSize 保持 0，避免驱动改用预置纸张导致横向标签被拉伸。
+        printer_fields.dmOrientation = paper_orientation(paper_size) as i16;
         printer_fields.dmPaperWidth = width;
         printer_fields.dmPaperLength = length;
     }
 
     Ok(devmode)
+}
+
+fn paper_orientation(paper_size: &paper::PaperSize) -> u32 {
+    if paper_size.width_mm > paper_size.height_mm {
+        DMORIENT_LANDSCAPE
+    } else {
+        DMORIENT_PORTRAIT
+    }
 }
 
 #[cfg(test)]
@@ -234,13 +244,31 @@ mod tests {
         assert_eq!(devmode.dmSize, mem::size_of::<DEVMODEW>() as u16);
         assert_eq!(
             devmode.dmFields,
-            DM_PAPERSIZE | DM_PAPERWIDTH | DM_PAPERLENGTH
+            DM_ORIENTATION | DM_PAPERWIDTH | DM_PAPERLENGTH
         );
         unsafe {
             let printer_fields = devmode.Anonymous1.Anonymous1;
-            assert_eq!(printer_fields.dmPaperSize, DMPAPER_USER as i16);
+            assert_eq!(printer_fields.dmOrientation, DMORIENT_LANDSCAPE as i16);
+            assert_eq!(printer_fields.dmPaperSize, 0);
             assert_eq!(printer_fields.dmPaperWidth, 500);
             assert_eq!(printer_fields.dmPaperLength, 300);
+        }
+    }
+
+    #[test]
+    fn custom_paper_devmode_sets_portrait_orientation() {
+        let devmode = custom_paper_devmode(&paper::PaperSize {
+            width_mm: 40.0,
+            height_mm: 80.0,
+        })
+        .expect("构造 DEVMODE 失败");
+
+        unsafe {
+            let printer_fields = devmode.Anonymous1.Anonymous1;
+            assert_eq!(printer_fields.dmOrientation, DMORIENT_PORTRAIT as i16);
+            assert_eq!(printer_fields.dmPaperSize, 0);
+            assert_eq!(printer_fields.dmPaperWidth, 400);
+            assert_eq!(printer_fields.dmPaperLength, 800);
         }
     }
 

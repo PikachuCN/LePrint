@@ -90,6 +90,9 @@ pub fn transform_bitmap(
         current = mirror_y(&current)?;
     }
     current = rotate(&current, options.rotation)?;
+    if let Some(paper) = options.paper.as_ref() {
+        ensure_paper_can_contain_bitmap(&current, paper)?;
+    }
     if (options.scale_x - 1.0).abs() > f64::EPSILON || (options.scale_y - 1.0).abs() > f64::EPSILON
     {
         current = scale(&current, options.scale_x, options.scale_y)?;
@@ -156,24 +159,32 @@ pub fn resolve_output_paper(
     requested_paper: Option<&BitmapPaper>,
 ) -> Result<BitmapPaper, String> {
     let label_size = bitmap_physical_size_mm(bitmap);
-    let paper = requested_paper.cloned().unwrap_or(label_size.clone());
+    let paper = requested_paper.cloned().unwrap_or(label_size);
     if paper.width_mm <= 0.0 || paper.height_mm <= 0.0 {
         return Err("纸张宽高必须大于 0".to_string());
     }
+    Ok(paper)
+}
+
+pub fn ensure_paper_can_contain_bitmap(
+    bitmap: &Bitmap,
+    requested_paper: &BitmapPaper,
+) -> Result<(), String> {
+    let label_size = bitmap_physical_size_mm(bitmap);
     let tolerance_x_mm = px_to_mm(1, bitmap.dpi_x).max(0.2);
     let tolerance_y_mm = px_to_mm(1, bitmap.dpi_y).max(0.2);
-    if paper.width_mm + tolerance_x_mm < label_size.width_mm
-        || paper.height_mm + tolerance_y_mm < label_size.height_mm
+    if requested_paper.width_mm + tolerance_x_mm < label_size.width_mm
+        || requested_paper.height_mm + tolerance_y_mm < label_size.height_mm
     {
         return Err(format!(
             "纸张尺寸小于旋转后的标签尺寸：纸张 {} x {}mm，标签 {} x {}mm",
-            format_mm(paper.width_mm),
-            format_mm(paper.height_mm),
+            format_mm(requested_paper.width_mm),
+            format_mm(requested_paper.height_mm),
             format_mm(label_size.width_mm),
             format_mm(label_size.height_mm)
         ));
     }
-    Ok(paper)
+    Ok(())
 }
 
 pub fn recommended_paper_for_template(
@@ -521,6 +532,15 @@ mod tests {
     }
 
     #[test]
+    fn recommended_paper_includes_scale_only_for_auto_paper() {
+        let scaled =
+            recommended_paper_for_template(40.0, 80.0, 90, 1.02, 0.98).expect("推导缩放纸张失败");
+
+        assert_eq!(scaled.width_mm, 81.6);
+        assert_eq!(scaled.height_mm, 39.2);
+    }
+
+    #[test]
     fn rotates_bitmap_90_degrees() {
         let bitmap = sample_bitmap_2x3();
         let rotated = transform_bitmap(
@@ -630,6 +650,35 @@ mod tests {
         .expect_err("纸张小于标签时应失败");
 
         assert!(error.contains("纸张尺寸小于旋转后的标签尺寸"));
+    }
+
+    #[test]
+    fn explicit_paper_is_not_expanded_by_calibration_scale() {
+        let bitmap = Bitmap {
+            width_px: mm_to_px(40.0, 203),
+            height_px: mm_to_px(80.0, 203),
+            dpi_x: 203,
+            dpi_y: 203,
+            rgba_bytes: vec![255; mm_to_px(40.0, 203) as usize * mm_to_px(80.0, 203) as usize * 4],
+        };
+
+        let transformed = transform_bitmap(
+            &bitmap,
+            &BitmapTransformOptions {
+                rotation: 90,
+                scale_x: 1.02,
+                scale_y: 1.0,
+                paper: Some(BitmapPaper {
+                    width_mm: 80.0,
+                    height_mm: 40.0,
+                }),
+                ..BitmapTransformOptions::default()
+            },
+        )
+        .expect("显式纸张不应被校准缩放撑大");
+
+        assert_eq!(transformed.width_px, mm_to_px(80.0, 203));
+        assert_eq!(transformed.height_px, mm_to_px(40.0, 203));
     }
 
     fn sample_bitmap_2x3() -> Bitmap {

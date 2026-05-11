@@ -2,7 +2,6 @@ import {
   Button,
   Form,
   Grid,
-  Image,
   Input,
   InputNumber,
   Message,
@@ -115,23 +114,41 @@ export function DebugPrint() {
         selectedTemplate?.size.widthMm ?? defaultPaper.widthMm,
         selectedTemplate?.size.heightMm ?? defaultPaper.heightMm,
         calibration.rotation,
-        calibration.scaleX,
-        calibration.scaleY,
       ),
     [
       calibration.rotation,
-      calibration.scaleX,
-      calibration.scaleY,
       selectedTemplate?.size.heightMm,
       selectedTemplate?.size.widthMm,
     ],
   );
+  const scaledLabelSize = useMemo(
+    () => ({
+      widthMm: rotatedTemplateSize.widthMm * calibration.scaleX,
+      heightMm: rotatedTemplateSize.heightMm * calibration.scaleY,
+    }),
+    [calibration.scaleX, calibration.scaleY, rotatedTemplateSize.heightMm, rotatedTemplateSize.widthMm],
+  );
+  const scaledLabelExceedsPaper =
+    scaledLabelSize.widthMm - selectedPaper.widthMm > 0.2 ||
+    scaledLabelSize.heightMm - selectedPaper.heightMm > 0.2;
   const debugComponents = useMemo(
-    () =>
-      selectedTemplate?.components
+    () => {
+      if (!selectedTemplate) {
+        return [];
+      }
+      return selectedTemplate.components
         .map((component) => normalizeDebugComponent(component))
-        .filter((component): component is DebugComponent => Boolean(component)) ?? [],
-    [selectedTemplate],
+        .filter((component): component is DebugComponent => Boolean(component))
+        .map((component) =>
+          transformDebugComponent(
+            component,
+            selectedTemplate.size.widthMm,
+            selectedTemplate.size.heightMm,
+            calibration,
+          ),
+        );
+    },
+    [calibration, selectedTemplate],
   );
 
   useEffect(() => {
@@ -615,6 +632,9 @@ export function DebugPrint() {
               <Tag color="orange">
                 旋转后标签 {formatMm(rotatedTemplateSize.widthMm)} x {formatMm(rotatedTemplateSize.heightMm)}mm
               </Tag>
+              <Tag color={scaledLabelExceedsPaper ? 'red' : 'green'}>
+                缩放后占用 {formatMm(scaledLabelSize.widthMm)} x {formatMm(scaledLabelSize.heightMm)}mm
+              </Tag>
               <Tag color="blue">最终纸张 {paperLabel(selectedPaper)}</Tag>
               <Tag color="green">1mm 网格</Tag>
               <Tag color="orange">5mm 加粗</Tag>
@@ -671,12 +691,13 @@ export function DebugPrint() {
         </Button>
       </Space>
       {previewUrl ? (
-        <Image
-          width={400}
-          src={previewUrl}
-          alt="固定资产标签预览"
-          style={{ border: '1px solid #e5e6eb', background: '#fff' }}
-        />
+        <div className="debug-preview-panel">
+          <Space wrap>
+            <Tag color="blue">预览纸张 {paperLabel(selectedPaper)}</Tag>
+            <Tag color="arcoblue">模板 {selectedTemplate ? paperLabel(createFallbackPaper(selectedTemplate.size.widthMm, selectedTemplate.size.heightMm)) : '-'}</Tag>
+          </Space>
+          <img className="debug-preview-image" src={previewUrl} alt="最终纸张预览" />
+        </div>
       ) : null}
     </Space>
   );
@@ -759,6 +780,72 @@ function normalizeDebugComponent(component: Record<string, unknown>): DebugCompo
     widthMm,
     heightMm,
   };
+}
+
+function transformDebugComponent(
+  component: DebugComponent,
+  templateWidthMm: number,
+  templateHeightMm: number,
+  calibration: PrinterCalibration,
+): DebugComponent {
+  let rect = { ...component };
+
+  if (calibration.mirrorX) {
+    rect = {
+      ...rect,
+      xMm: templateWidthMm - rect.xMm - rect.widthMm,
+    };
+  }
+  if (calibration.mirrorY) {
+    rect = {
+      ...rect,
+      yMm: templateHeightMm - rect.yMm - rect.heightMm,
+    };
+  }
+
+  rect = rotateDebugRect(rect, templateWidthMm, templateHeightMm, calibration.rotation);
+
+  return {
+    ...rect,
+    xMm: rect.xMm * calibration.scaleX + calibration.offsetXmm,
+    yMm: rect.yMm * calibration.scaleY + calibration.offsetYmm,
+    widthMm: rect.widthMm * calibration.scaleX,
+    heightMm: rect.heightMm * calibration.scaleY,
+  };
+}
+
+function rotateDebugRect(
+  rect: DebugComponent,
+  templateWidthMm: number,
+  templateHeightMm: number,
+  rotation: PrinterCalibration['rotation'],
+): DebugComponent {
+  switch (rotation) {
+    case 90:
+      return {
+        ...rect,
+        xMm: templateHeightMm - rect.yMm - rect.heightMm,
+        yMm: rect.xMm,
+        widthMm: rect.heightMm,
+        heightMm: rect.widthMm,
+      };
+    case 180:
+      return {
+        ...rect,
+        xMm: templateWidthMm - rect.xMm - rect.widthMm,
+        yMm: templateHeightMm - rect.yMm - rect.heightMm,
+      };
+    case 270:
+      return {
+        ...rect,
+        xMm: rect.yMm,
+        yMm: templateWidthMm - rect.xMm - rect.widthMm,
+        widthMm: rect.heightMm,
+        heightMm: rect.widthMm,
+      };
+    default:
+      return rect;
+  }
 }
 
 function numberValue(value: unknown) {

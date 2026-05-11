@@ -30,12 +30,12 @@ Template/Data → HTML → WebView2 隐藏渲染 → Bitmap 位图 → 旋转/�
 
 1. 按模板 `size.widthMm / size.heightMm / size.dpi` 渲染源标签位图。
 2. 对源标签位图执行 `crop`、`mirrorX`、`mirrorY`、`rotation`、`scaleX`、`scaleY`。
-3. 如果请求包含 `options.paper`，按纸张毫米尺寸和 DPI 创建白底纸张位图；如果未传纸张，则按旋转/缩放后的标签外接尺寸自动推导最终纸张。
+3. 如果请求包含 `options.paper`，按纸张毫米尺寸和 DPI 创建固定大小的白底纸张位图；如果未传纸张，则按旋转/缩放后的标签外接尺寸自动推导最终纸张。
 4. 按 `offsetXmm / offsetYmm` 把处理后的标签图贴放到纸张位图。
 5. 在最终位图上绘制 `debugGrid`。
 6. 预览、导出最终 PNG 和 GDI 打印都使用这张最终位图。
 
-`options.paper` 表示最终输出纸张，不表示旋转前模板尺寸。例如模板是 `40 x 80mm`，`rotation` 为 `90` 或 `270` 时，推荐纸张是 `80 x 40mm`。如果传入的纸张小于旋转后的标签外接尺寸，后端会返回错误，不会静默压缩或裁切。
+`options.paper` 表示最终输出纸张，不表示旋转前模板尺寸。例如模板是 `40 x 80mm`，`rotation` 为 `90` 或 `270` 时，推荐纸张是 `80 x 40mm`。显式传入纸张后，校准用的 `scaleX / scaleY` 只改变标签图在这张纸上的占用，不会反过来撑大纸张；若缩放后超出纸张边界，超出部分会按纸张画布裁掉，便于真实校准。未传纸张时，后端才会按旋转和缩放后的标签外接尺寸自动推导纸张。未缩放的旋转后标签若已经大于纸张，后端会返回错误，不会静默压缩。
 
 调试页已接入最终 PNG 导出能力。`POST /api/v1/templates/render/export` 会把当前渲染结果写入 `%TEMP%/LabelPrintServer/`，同时返回 `dataUrl`，便于对比预览图、最终位图和实际打印输出。
 
