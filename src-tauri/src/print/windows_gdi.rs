@@ -2,14 +2,15 @@ use std::{mem, ptr};
 
 use windows_sys::Win32::{
     Graphics::Gdi::{
-        CreateDCW, CreateFontW, DeleteDC, DeleteObject, GetDeviceCaps, GetStockObject, PatBlt,
-        Rectangle, SelectObject, SetBkMode, SetStretchBltMode, SetTextColor, StretchDIBits,
-        TextOutW, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLACK_BRUSH, CLEARTYPE_QUALITY,
-        CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH, DEVMODEW, DIB_RGB_COLORS,
-        DMORIENT_LANDSCAPE, DMORIENT_PORTRAIT, DM_IN_BUFFER, DM_ORIENTATION, DM_OUT_BUFFER,
-        DM_PAPERLENGTH, DM_PAPERWIDTH, FW_BOLD, HORZRES, LOGPIXELSX, LOGPIXELSY,
-        OUT_DEFAULT_PRECIS, PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH,
-        SRCCOPY, STRETCH_HALFTONE, TRANSPARENT, VERTRES, WHITENESS,
+        CreateCompatibleDC, CreateDCW, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject,
+        GetDeviceCaps, GetStockObject, LineTo, MoveToEx, PatBlt, Rectangle, SelectObject,
+        SetBkMode, SetStretchBltMode, SetTextColor, StretchBlt, TextOutW, BITMAPINFO,
+        BITMAPINFOHEADER, BI_RGB, BLACK_PEN, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, COLORONCOLOR,
+        DEFAULT_CHARSET, DEFAULT_PITCH, DEVMODEW, DIB_RGB_COLORS, DMORIENT_LANDSCAPE,
+        DMORIENT_PORTRAIT, DM_IN_BUFFER, DM_ORIENTATION, DM_OUT_BUFFER, DM_PAPERLENGTH,
+        DM_PAPERWIDTH, FW_BOLD, HORZRES, LOGPIXELSX, LOGPIXELSY, NULL_BRUSH, OUT_DEFAULT_PRECIS,
+        PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH, SRCCOPY, TRANSPARENT,
+        VERTRES, WHITENESS,
     },
     Graphics::Printing::{
         ClosePrinter, DocumentPropertiesW, OpenPrinterW, PRINTER_ACCESS_USE, PRINTER_DEFAULTSW,
@@ -183,9 +184,22 @@ fn draw_self_test(hdc: *mut std::ffi::c_void) -> Result<(), String> {
     let height = metrics.printable_height_px.max(1);
     unsafe {
         PatBlt(hdc, 0, 0, width, height, WHITENESS);
-        let brush = GetStockObject(BLACK_BRUSH);
+        let brush = GetStockObject(NULL_BRUSH);
         let old_brush = SelectObject(hdc, brush);
+        let pen = GetStockObject(BLACK_PEN);
+        let old_pen = SelectObject(hdc, pen);
         Rectangle(hdc, 4, 4, width.saturating_sub(4), height.saturating_sub(4));
+        let mid_x = width / 2;
+        let mid_y = height / 2;
+        MoveToEx(hdc, 8, mid_y, ptr::null_mut());
+        LineTo(hdc, width.saturating_sub(8), mid_y);
+        MoveToEx(hdc, mid_x, 8, ptr::null_mut());
+        LineTo(hdc, mid_x, height.saturating_sub(8));
+        MoveToEx(hdc, 8, 8, ptr::null_mut());
+        LineTo(hdc, width.saturating_sub(8), height.saturating_sub(8));
+        MoveToEx(hdc, width.saturating_sub(8), 8, ptr::null_mut());
+        LineTo(hdc, 8, height.saturating_sub(8));
+        SelectObject(hdc, old_pen);
         SelectObject(hdc, old_brush);
 
         SetBkMode(hdc, TRANSPARENT as i32);
@@ -218,50 +232,49 @@ fn draw_self_test(hdc: *mut std::ffi::c_void) -> Result<(), String> {
 
 fn draw_bitmap(hdc: *mut std::ffi::c_void, job: &PrintBitmapJob) -> Result<(), String> {
     let bitmap = &job.bitmap;
-    let dib = rgba_to_bgr24_dib(bitmap.width_px, bitmap.height_px, &bitmap.rgba_bytes)?;
     let metrics = device_metrics(hdc)?;
     let target = target_device_rect(&metrics, bitmap)?;
-    let bitmap_info = BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER {
-            biSize: mem::size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: bitmap.width_px as i32,
-            biHeight: -(bitmap.height_px as i32),
-            biPlanes: 1,
-            biBitCount: 24,
-            biCompression: BI_RGB,
-            biSizeImage: (dib.stride * bitmap.height_px as usize) as u32,
-            biXPelsPerMeter: dpi_to_pels_per_meter(bitmap.dpi_x),
-            biYPelsPerMeter: dpi_to_pels_per_meter(bitmap.dpi_y),
-            biClrUsed: 0,
-            biClrImportant: 0,
-        },
-        bmiColors: [Default::default()],
-    };
+    let memory_bitmap = MemoryBitmap::from_bitmap(hdc, bitmap)?;
+    let whiteness = bitmap_whiteness(bitmap);
+    tracing::info!(
+        "提交 GDI 位图：源 {}x{}px @ {}x{}dpi，目标 {}x{}px，打印机 {}x{}dpi，可打印 {}x{}px，物理 {}x{}px，近似白度 {:.2}%",
+        bitmap.width_px,
+        bitmap.height_px,
+        bitmap.dpi_x,
+        bitmap.dpi_y,
+        target.width_px,
+        target.height_px,
+        metrics.dpi_x,
+        metrics.dpi_y,
+        metrics.printable_width_px,
+        metrics.printable_height_px,
+        metrics.physical_width_px,
+        metrics.physical_height_px,
+        whiteness * 100.0
+    );
 
     unsafe {
         PatBlt(hdc, 0, 0, target.width_px, target.height_px, WHITENESS);
-        SetStretchBltMode(hdc, STRETCH_HALFTONE);
+        SetStretchBltMode(hdc, COLORONCOLOR);
     }
-    let drawn = unsafe {
-        StretchDIBits(
+    let copied = unsafe {
+        StretchBlt(
             hdc,
             0,
             0,
             target.width_px,
             target.height_px,
+            memory_bitmap.dc,
             0,
             0,
             bitmap.width_px as i32,
             bitmap.height_px as i32,
-            dib.bytes.as_ptr().cast(),
-            &bitmap_info,
-            DIB_RGB_COLORS,
             SRCCOPY,
         )
     };
 
-    if drawn <= 0 {
-        return Err("GDI StretchDIBits 绘制失败".to_string());
+    if copied == 0 {
+        return Err("GDI StretchBlt 绘制失败".to_string());
     }
 
     Ok(())
@@ -379,18 +392,112 @@ fn dpi_to_pels_per_meter(dpi: u32) -> i32 {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Bgr24Dib {
+struct BgraDibSectionBytes {
     bytes: Vec<u8>,
     stride: usize,
 }
 
-fn rgba_to_bgr24_dib(width_px: u32, height_px: u32, rgba: &[u8]) -> Result<Bgr24Dib, String> {
+struct MemoryBitmap {
+    dc: *mut std::ffi::c_void,
+    bitmap: *mut std::ffi::c_void,
+    old_bitmap: *mut std::ffi::c_void,
+}
+
+impl MemoryBitmap {
+    fn from_bitmap(
+        target_hdc: *mut std::ffi::c_void,
+        bitmap: &crate::render::bitmap_ops::Bitmap,
+    ) -> Result<Self, String> {
+        let dib =
+            rgba_to_bgra_dib_section_bytes(bitmap.width_px, bitmap.height_px, &bitmap.rgba_bytes)?;
+        let mut bits: *mut std::ffi::c_void = ptr::null_mut();
+        let bitmap_info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: bitmap.width_px as i32,
+                biHeight: -(bitmap.height_px as i32),
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                biSizeImage: dib.bytes.len() as u32,
+                biXPelsPerMeter: dpi_to_pels_per_meter(bitmap.dpi_x),
+                biYPelsPerMeter: dpi_to_pels_per_meter(bitmap.dpi_y),
+                biClrUsed: 0,
+                biClrImportant: 0,
+            },
+            bmiColors: [Default::default()],
+        };
+
+        let dc = unsafe { CreateCompatibleDC(target_hdc) };
+        if dc.is_null() {
+            return Err("创建 GDI 内存 DC 失败".to_string());
+        }
+
+        let hbitmap = unsafe {
+            CreateDIBSection(
+                dc,
+                &bitmap_info,
+                DIB_RGB_COLORS,
+                &mut bits,
+                ptr::null_mut(),
+                0,
+            )
+        };
+        if hbitmap.is_null() || bits.is_null() {
+            unsafe {
+                DeleteDC(dc);
+            }
+            return Err("创建 GDI DIBSection 失败".to_string());
+        }
+
+        unsafe {
+            ptr::copy_nonoverlapping(dib.bytes.as_ptr(), bits.cast::<u8>(), dib.bytes.len());
+        }
+
+        let old_bitmap = unsafe { SelectObject(dc, hbitmap) };
+        if old_bitmap.is_null() {
+            unsafe {
+                DeleteObject(hbitmap);
+                DeleteDC(dc);
+            }
+            return Err("选择 GDI DIBSection 到内存 DC 失败".to_string());
+        }
+
+        Ok(Self {
+            dc,
+            bitmap: hbitmap,
+            old_bitmap,
+        })
+    }
+}
+
+impl Drop for MemoryBitmap {
+    fn drop(&mut self) {
+        unsafe {
+            if !self.dc.is_null() {
+                if !self.old_bitmap.is_null() {
+                    SelectObject(self.dc, self.old_bitmap);
+                }
+                if !self.bitmap.is_null() {
+                    DeleteObject(self.bitmap);
+                }
+                DeleteDC(self.dc);
+            }
+        }
+    }
+}
+
+fn rgba_to_bgra_dib_section_bytes(
+    width_px: u32,
+    height_px: u32,
+    rgba: &[u8],
+) -> Result<BgraDibSectionBytes, String> {
     let expected = width_px as usize * height_px as usize * 4;
     if rgba.len() != expected {
         return Err("位图尺寸和 RGBA 数据长度不匹配".to_string());
     }
 
-    let row_bytes = width_px as usize * 3;
+    let row_bytes = width_px as usize * 4;
     let stride = row_bytes.div_ceil(4) * 4;
     let mut bytes = vec![255_u8; stride * height_px as usize];
     for y in 0..height_px as usize {
@@ -398,7 +505,7 @@ fn rgba_to_bgr24_dib(width_px: u32, height_px: u32, rgba: &[u8]) -> Result<Bgr24
         let target_row = y * stride;
         for x in 0..width_px as usize {
             let source = source_row + x * 4;
-            let target = target_row + x * 3;
+            let target = target_row + x * 4;
             let alpha = rgba[source + 3];
             let red = composite_on_white(rgba[source], alpha);
             let green = composite_on_white(rgba[source + 1], alpha);
@@ -406,16 +513,31 @@ fn rgba_to_bgr24_dib(width_px: u32, height_px: u32, rgba: &[u8]) -> Result<Bgr24
             bytes[target] = blue;
             bytes[target + 1] = green;
             bytes[target + 2] = red;
+            bytes[target + 3] = 0;
         }
     }
 
-    Ok(Bgr24Dib { bytes, stride })
+    Ok(BgraDibSectionBytes { bytes, stride })
 }
 
 fn composite_on_white(channel: u8, alpha: u8) -> u8 {
     let alpha = u16::from(alpha);
     let channel = u16::from(channel);
     ((channel * alpha + 255 * (255 - alpha) + 127) / 255) as u8
+}
+
+fn bitmap_whiteness(bitmap: &crate::render::bitmap_ops::Bitmap) -> f64 {
+    let pixels = bitmap.width_px as usize * bitmap.height_px as usize;
+    if pixels == 0 {
+        return 1.0;
+    }
+
+    let white_like = bitmap
+        .rgba_bytes
+        .chunks_exact(4)
+        .filter(|pixel| pixel[0] >= 248 && pixel[1] >= 248 && pixel[2] >= 248)
+        .count();
+    white_like as f64 / pixels as f64
 }
 
 fn to_wide(value: &str) -> Vec<u16> {
@@ -587,16 +709,31 @@ mod tests {
     }
 
     #[test]
-    fn rgba_to_bgr24_dib_aligns_rows_and_removes_alpha() {
+    fn rgba_to_bgra_dib_section_bytes_removes_alpha() {
         let rgba = vec![
             255, 0, 0, 255, 0, 128, 0, 128, 0, 0, 255, 0, 10, 20, 30, 255,
         ];
-        let dib = rgba_to_bgr24_dib(2, 2, &rgba).expect("转换 24 位 DIB 失败");
+        let dib = rgba_to_bgra_dib_section_bytes(2, 2, &rgba).expect("转换 DIBSection 数据失败");
 
         assert_eq!(dib.stride, 8);
         assert_eq!(
             dib.bytes,
-            vec![0, 0, 255, 127, 191, 127, 255, 255, 255, 255, 255, 30, 20, 10, 255, 255,]
+            vec![0, 0, 255, 0, 127, 191, 127, 0, 255, 255, 255, 0, 30, 20, 10, 0,]
         );
+    }
+
+    #[test]
+    fn bitmap_whiteness_detects_mostly_blank_bitmap() {
+        let bitmap = crate::render::bitmap_ops::Bitmap {
+            width_px: 2,
+            height_px: 2,
+            dpi_x: 203,
+            dpi_y: 203,
+            rgba_bytes: vec![
+                255, 255, 255, 255, 250, 250, 250, 255, 0, 0, 0, 255, 10, 20, 30, 255,
+            ],
+        };
+
+        assert_eq!(bitmap_whiteness(&bitmap), 0.5);
     }
 }
