@@ -42,8 +42,8 @@ import type {
   TemplatePreviewRequest,
 } from '../api/types';
 
-const { Paragraph } = Typography;
-const canvasWidthPx = 560;
+const { Paragraph, Text } = Typography;
+const canvasMaxWidthPx = 640;
 const defaultPaper = createFallbackPaper(50, 30);
 const customPaperPrefix = 'custom_';
 
@@ -100,9 +100,12 @@ export function DebugPrint() {
     [capabilities, selectedPaper],
   );
   const canvasMetrics = useMemo(() => {
-    const mmToPx = canvasWidthPx / selectedPaper.widthMm;
+    const maxHeightPx = 360;
+    const widthScale = canvasMaxWidthPx / selectedPaper.widthMm;
+    const heightScale = maxHeightPx / selectedPaper.heightMm;
+    const mmToPx = Math.min(widthScale, heightScale);
     return {
-      widthPx: canvasWidthPx,
+      widthPx: selectedPaper.widthMm * mmToPx,
       heightPx: selectedPaper.heightMm * mmToPx,
       mmToPx,
     };
@@ -439,8 +442,8 @@ export function DebugPrint() {
   return (
     <Space direction="vertical" className="page-stack">
       <Paragraph>调试页会先按模板自身尺寸渲染标签，再把标签图按校准参数贴放到当前打印机纸张画布上。</Paragraph>
-      <Grid.Row gutter={[16, 16]}>
-        <Grid.Col xs={24} lg={12}>
+      <Grid.Row gutter={[20, 20]} align="start">
+        <Grid.Col xs={24} xl={10}>
           <Form layout="vertical" className="calibration-form">
             <Form.Item label="模板">
               <Select
@@ -537,7 +540,7 @@ export function DebugPrint() {
               </Grid.Row>
             ) : null}
             <Grid.Row gutter={12}>
-              <Grid.Col span={8}>
+              <Grid.Col xs={24} sm={8}>
                 <Form.Item label="DPI">
                   <Select
                     value={calibration.dpi}
@@ -549,7 +552,7 @@ export function DebugPrint() {
                   </Select>
                 </Form.Item>
               </Grid.Col>
-              <Grid.Col span={8}>
+              <Grid.Col xs={24} sm={8}>
                 <Form.Item label="X 偏移 mm">
                   <InputNumber
                     value={calibration.offsetXmm}
@@ -559,7 +562,7 @@ export function DebugPrint() {
                   />
                 </Form.Item>
               </Grid.Col>
-              <Grid.Col span={8}>
+              <Grid.Col xs={24} sm={8}>
                 <Form.Item label="Y 偏移 mm">
                   <InputNumber
                     value={calibration.offsetYmm}
@@ -571,7 +574,7 @@ export function DebugPrint() {
               </Grid.Col>
             </Grid.Row>
             <Grid.Row gutter={12}>
-              <Grid.Col span={8}>
+              <Grid.Col xs={24} sm={8}>
                 <Form.Item label="X 缩放">
                   <InputNumber
                     value={calibration.scaleX}
@@ -582,7 +585,7 @@ export function DebugPrint() {
                   />
                 </Form.Item>
               </Grid.Col>
-              <Grid.Col span={8}>
+              <Grid.Col xs={24} sm={8}>
                 <Form.Item label="Y 缩放">
                   <InputNumber
                     value={calibration.scaleY}
@@ -593,7 +596,7 @@ export function DebugPrint() {
                   />
                 </Form.Item>
               </Grid.Col>
-              <Grid.Col span={8}>
+              <Grid.Col xs={24} sm={8}>
                 <Form.Item label="旋转">
                   <Select
                     value={calibration.rotation}
@@ -623,26 +626,20 @@ export function DebugPrint() {
             </Space>
           </Form>
         </Grid.Col>
-        <Grid.Col xs={24} lg={12}>
+        <Grid.Col xs={24} xl={14}>
           <div className="debug-canvas-panel">
-            <Space className="debug-canvas-toolbar" wrap>
-              <Tag color="cyan">
-                模板 {selectedTemplate ? `${selectedTemplate.size.widthMm} x ${selectedTemplate.size.heightMm}mm` : '-'}
-              </Tag>
-              <Tag color="orange">
-                旋转后标签 {formatMm(rotatedTemplateSize.widthMm)} x {formatMm(rotatedTemplateSize.heightMm)}mm
-              </Tag>
-              <Tag color={scaledLabelExceedsPaper ? 'red' : 'green'}>
-                缩放后占用 {formatMm(scaledLabelSize.widthMm)} x {formatMm(scaledLabelSize.heightMm)}mm
-              </Tag>
-              <Tag color="blue">最终纸张 {paperLabel(selectedPaper)}</Tag>
-              <Tag color="green">1mm 网格</Tag>
-              <Tag color="orange">5mm 加粗</Tag>
-              <Tag color="purple">可打印区域</Tag>
-              <Tag color={capabilities ? 'arcoblue' : 'gray'}>
-                {capabilities ? '驱动能力' : '默认纸张'}
-              </Tag>
-            </Space>
+            <div className="debug-summary-grid">
+              <MetricTag label="模板尺寸" value={selectedTemplate ? `${selectedTemplate.size.widthMm} x ${selectedTemplate.size.heightMm}mm` : '-'} color="cyan" />
+              <MetricTag label="旋转后标签" value={`${formatMm(rotatedTemplateSize.widthMm)} x ${formatMm(rotatedTemplateSize.heightMm)}mm`} color="orange" />
+              <MetricTag
+                label="缩放后占用"
+                value={`${formatMm(scaledLabelSize.widthMm)} x ${formatMm(scaledLabelSize.heightMm)}mm`}
+                color={scaledLabelExceedsPaper ? 'red' : 'green'}
+              />
+              <MetricTag label="最终纸张" value={paperLabel(selectedPaper)} color="blue" />
+              <MetricTag label="驱动能力" value={capabilities ? `驱动纸张 ${driverPaperCount} 个` : '默认纸张'} color={capabilities ? 'arcoblue' : 'gray'} />
+              <MetricTag label="辅助显示" value="1mm / 5mm / 可打印区域" color="purple" />
+            </div>
             <div className="debug-canvas-scroll">
               <div
                 className="debug-label-canvas"
@@ -667,7 +664,7 @@ export function DebugPrint() {
           </div>
         </Grid.Col>
       </Grid.Row>
-      <Space>
+      <Space className="debug-actions" wrap>
         <Switch checked={debugGrid} onChange={setDebugGrid} checkedText="网格" uncheckedText="无网格" />
         <Button icon={<IconRefresh />} loading={loading} onClick={loadPreview}>
           生成预览
@@ -700,6 +697,23 @@ export function DebugPrint() {
         </div>
       ) : null}
     </Space>
+  );
+}
+
+function MetricTag({
+  label,
+  value,
+  color,
+}: {
+  label: string;
+  value: string;
+  color: Parameters<typeof Tag>[0]['color'];
+}) {
+  return (
+    <div className="debug-metric">
+      <Text type="secondary" className="debug-metric-label">{label}</Text>
+      <Tag color={color} className="debug-metric-value">{value}</Tag>
+    </div>
   );
 }
 

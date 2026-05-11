@@ -123,8 +123,8 @@ fn draw_bitmap(hdc: *mut std::ffi::c_void, job: &PrintBitmapJob) -> Result<(), S
     let drawn = unsafe {
         StretchDIBits(
             hdc,
-            metrics.origin_x_px,
-            metrics.origin_y_px,
+            0,
+            0,
             target.width_px,
             target.height_px,
             0,
@@ -219,7 +219,7 @@ fn target_device_rect(
         || target.height_px > metrics.printable_height_px
     {
         tracing::warn!(
-            "目标位图超过驱动可打印区域，可能被驱动裁切：目标 {} x {}px，可打印 {} x {}px，偏移 {} x {}px",
+            "目标位图超过驱动可打印区域，可能被驱动裁切：目标 {} x {}px，可打印 {} x {}px，物理偏移 {} x {}px。GDI 打印坐标仍从 0,0 绘制，因为打印 DC 的原点通常已经是可打印区域原点。",
             target.width_px,
             target.height_px,
             metrics.printable_width_px,
