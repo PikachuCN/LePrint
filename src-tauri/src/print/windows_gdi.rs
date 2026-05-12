@@ -126,11 +126,12 @@ unsafe fn print_bitmap_with_hdc(
                 return Err("GDI StartPage 失败".to_string());
             }
 
-            draw_bitmap(hdc, job)?;
+            let draw_result = draw_bitmap(hdc, job);
 
             if EndPage(hdc) <= 0 {
                 return Err("GDI EndPage 失败".to_string());
             }
+            draw_result?;
         }
 
         Ok(())
@@ -350,13 +351,13 @@ fn target_device_rect(
 
     if target.width_px > metrics.physical_width_px || target.height_px > metrics.physical_height_px
     {
-        return Err(format!(
-            "目标位图尺寸超出打印机物理纸张：目标 {} x {}px，物理 {} x {}px",
+        tracing::warn!(
+            "目标位图超过驱动报告的物理纸张，仍继续提交绘制以避免 StartPage 后提前失败造成白纸：目标 {} x {}px，物理 {} x {}px",
             target.width_px,
             target.height_px,
             metrics.physical_width_px,
             metrics.physical_height_px
-        ));
+        );
     }
     if target.width_px > metrics.printable_width_px
         || target.height_px > metrics.printable_height_px
