@@ -391,7 +391,7 @@ export function DebugPrint() {
           },
         ],
         options: {
-          debugGrid: true,
+          debugGrid,
           dpi: calibration.dpi,
           paper: {
             widthMm: selectedPaper.widthMm,

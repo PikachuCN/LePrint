@@ -51,7 +51,7 @@
 
 - `printerName` 使用当前下拉选择的打印机名称。
 - `templateId` 使用内置 `asset-50x30`。
-- `debugGrid` 固定为 `true`。
+- `debugGrid` 跟随页面上的“网格 / 无网格”开关。
 - `paper` 使用当前下拉选择的纸张尺寸。
 - `rotation`、`mirrorX`、`mirrorY`、`scaleX`、`scaleY`、`offsetXmm`、`offsetYmm` 使用当前表单值。
 

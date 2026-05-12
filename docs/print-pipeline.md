@@ -54,10 +54,10 @@ Template/Data → HTML → WebView2 隐藏渲染 → Bitmap 位图 → 旋转/�
 9. 打印任务会把实际送入打印机的最终纸张 PNG 保存到 `%TEMP%/LabelPrintServer/print-*.png`，用于对照“预览正常但打印异常”的场景。
 10. 若 WebView2 捕获出来的结构化模板位图近似全白，后端会自动改用 Rust GDI 结构化渲染器重新生成源标签位图，避免隐藏 WebView2 打印任务偶发捕获白图。
 11. 从打印 DC 读取 `LOGPIXELSX / LOGPIXELSY`，按最终位图的物理毫米尺寸换算目标设备像素。模板 DPI 和打印机 DPI 不一致时，物理尺寸仍保持不变。
-12. 在 Rust 侧先用最近邻方式把最终纸张位图缩放到目标设备像素，再把 RGBA 合成到白底并转换为 32 位 BGRA DIB 数据。alpha 通道不参与打印，避免驱动把透明或半透明像素解释为空白。
-13. 从打印 DC 原点使用 `SetDIBitsToDevice` 以 1:1 设备像素写入打印机。打印 DC 的原点通常已经是驱动处理后的可打印区域原点，因此不额外叠加 `PHYSICALOFFSETX / PHYSICALOFFSETY`，避免图像被推到纸外。这里不再依赖驱动侧 `StretchBlt` / `StretchDIBits` 缩放，提升标签机兼容性。
+12. 在 Rust 侧先用最近邻方式把最终纸张位图缩放到目标设备像素，再把 RGBA 合成到白底并转换为 32 位 BGRA DIBSection。alpha 通道不参与打印，避免驱动把透明或半透明像素解释为空白。
+13. 后端把 DIBSection 选入 GDI 内存 DC，再从打印 DC 原点使用 `BitBlt` 以 1:1 设备像素写入打印机。打印 DC 的原点通常已经是驱动处理后的可打印区域原点，因此不额外叠加 `PHYSICALOFFSETX / PHYSICALOFFSETY`，避免图像被推到纸外。这里不再依赖驱动侧 `StretchBlt` / `StretchDIBits` 缩放，提升标签机兼容性。
 14. 为了兼容会忽略 DIB 位图但能正常绘制 GDI 基础图形的标签机驱动，后端会把目标设备像素图阈值化为黑白 run，并使用 `MoveToEx / LineTo` 叠加绘制黑色线段。这个兜底路径和 GDI 自检页使用同类基础图元，牺牲灰度，但适合标签、二维码、条码和文字。
-15. 打印前会记录非敏感诊断信息，包括源位图像素、源 DPI、目标设备像素、打印机 DPI、可打印区域、物理纸张像素、最终位图近似白度和黑色 run 数，用于区分“渲染白图”和“GDI 提交失败”。
+15. 打印前会记录非敏感诊断信息，包括源位图像素、源 DPI、目标设备像素、打印机 DPI、可打印区域、物理纸张像素、最终位图近似白度和黑色 run 数，用于区分“渲染白图”和“GDI 提交失败”。调试网格开启时，GDI 位图打印页会额外绘制基础 GDI 诊断边框，用于判断打印 DC 坐标和驱动裁剪是否正常。
 16. 调用 `EndPage` 和 `EndDoc` 完成任务。
 17. 通过 WebSocket 推送 `queued`、`rendering`、`spooling`、`printing`、`completed`、`failed` 或 `cancelled`。
 

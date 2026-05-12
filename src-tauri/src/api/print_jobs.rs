@@ -293,6 +293,7 @@ fn run_print_job(
                     width_mm: paper_size.width_mm,
                     height_mm: paper_size.height_mm,
                 }),
+                debug_grid: request.options.debug_grid,
             })?;
             printed_items += 1;
             update_job(

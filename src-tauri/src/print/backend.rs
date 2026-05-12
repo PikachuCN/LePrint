@@ -75,6 +75,7 @@ pub struct PrintBitmapJob {
     pub bitmap: Bitmap,
     pub copies: u32,
     pub paper_size: Option<PaperSize>,
+    pub debug_grid: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
