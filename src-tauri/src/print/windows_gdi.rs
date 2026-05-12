@@ -261,9 +261,6 @@ fn draw_bitmap(hdc: *mut std::ffi::c_void, job: &PrintBitmapJob) -> Result<(), S
         PatBlt(hdc, 0, 0, target.width_px, target.height_px, WHITENESS);
         SetMapMode(hdc, MM_TEXT);
     }
-    if job.debug_grid {
-        draw_diagnostic_frame(hdc, &target)?;
-    }
     let copied = unsafe {
         BitBlt(
             hdc,
@@ -284,6 +281,9 @@ fn draw_bitmap(hdc: *mut std::ffi::c_void, job: &PrintBitmapJob) -> Result<(), S
         tracing::info!("GDI BitBlt 已提交设备像素位图");
     }
     draw_monochrome_runs(hdc, &device_bitmap, Some(runs))?;
+    if job.debug_grid {
+        draw_diagnostic_frame(hdc, &target)?;
+    }
 
     Ok(())
 }
@@ -565,29 +565,76 @@ impl Drop for MemoryBitmap {
 }
 
 fn draw_diagnostic_frame(hdc: *mut std::ffi::c_void, target: &DeviceRect) -> Result<(), String> {
+    let brush = unsafe { GetStockObject(NULL_BRUSH) };
+    if brush.is_null() {
+        return Err("获取 GDI 空心画刷失败".to_string());
+    }
     let pen = unsafe { GetStockObject(BLACK_PEN) };
     if pen.is_null() {
         return Err("获取 GDI 诊断画笔失败".to_string());
     }
+    let old_brush = unsafe { SelectObject(hdc, brush) };
+    if old_brush.is_null() {
+        return Err("选择 GDI 空心画刷失败".to_string());
+    }
     let old_pen = unsafe { SelectObject(hdc, pen) };
     if old_pen.is_null() {
+        unsafe {
+            SelectObject(hdc, old_brush);
+        }
         return Err("选择 GDI 诊断画笔失败".to_string());
     }
     let width = target.width_px.max(1);
     let height = target.height_px.max(1);
-    // 诊断框与校准页使用同一个打印 DC，若它也不出现在纸上，说明问题集中在打印 DC 坐标或驱动裁剪。
+    // 诊断框在位图和黑白兜底之后绘制，避免被白底位图覆盖。
+    // 若它仍不出现在纸上，说明问题集中在打印 DC 坐标、DEVMODE 或驱动裁剪。
     let ok = unsafe {
-        Rectangle(hdc, 1, 1, width.saturating_sub(1), height.saturating_sub(1));
-        MoveToEx(hdc, 1, 1, ptr::null_mut()) != 0
-            && LineTo(hdc, width.saturating_sub(1), height.saturating_sub(1)) != 0
-            && MoveToEx(hdc, width.saturating_sub(1), 1, ptr::null_mut()) != 0
-            && LineTo(hdc, 1, height.saturating_sub(1)) != 0
+        Rectangle(hdc, 4, 4, width.saturating_sub(4), height.saturating_sub(4));
+        let mid_x = width / 2;
+        let mid_y = height / 2;
+        MoveToEx(hdc, 8, mid_y, ptr::null_mut()) != 0
+            && LineTo(hdc, width.saturating_sub(8), mid_y) != 0
+            && MoveToEx(hdc, mid_x, 8, ptr::null_mut()) != 0
+            && LineTo(hdc, mid_x, height.saturating_sub(8)) != 0
+            && MoveToEx(hdc, 8, 8, ptr::null_mut()) != 0
+            && LineTo(hdc, width.saturating_sub(8), height.saturating_sub(8)) != 0
+            && MoveToEx(hdc, width.saturating_sub(8), 8, ptr::null_mut()) != 0
+            && LineTo(hdc, 8, height.saturating_sub(8)) != 0
     };
     unsafe {
         SelectObject(hdc, old_pen);
+        SelectObject(hdc, old_brush);
     }
     if !ok {
         return Err("GDI 诊断边框绘制失败".to_string());
+    }
+    unsafe {
+        SetBkMode(hdc, TRANSPARENT as i32);
+        SetTextColor(hdc, 0);
+        let font_name = to_wide("Microsoft YaHei");
+        let font = CreateFontW(
+            -32,
+            0,
+            0,
+            0,
+            FW_BOLD as i32,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET.into(),
+            OUT_DEFAULT_PRECIS.into(),
+            CLIP_DEFAULT_PRECIS.into(),
+            CLEARTYPE_QUALITY.into(),
+            DEFAULT_PITCH.into(),
+            font_name.as_ptr(),
+        );
+        if !font.is_null() {
+            let old_font = SelectObject(hdc, font);
+            let text = to_wide("BITMAP PATH");
+            TextOutW(hdc, 24, 24, text.as_ptr(), (text.len() - 1) as i32);
+            SelectObject(hdc, old_font);
+            DeleteObject(font);
+        }
     }
     Ok(())
 }
