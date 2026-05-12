@@ -1,16 +1,15 @@
 use std::{mem, ptr};
 
 use windows_sys::Win32::{
-    Foundation::RECT,
     Graphics::Gdi::{
-        CreateDCW, CreateFontW, DeleteDC, DeleteObject, FillRect, GetDeviceCaps, GetStockObject,
-        LineTo, MoveToEx, PatBlt, Rectangle, SelectObject, SetBkMode, SetDIBitsToDevice,
-        SetMapMode, SetTextColor, TextOutW, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLACK_BRUSH,
-        BLACK_PEN, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH,
-        DEVMODEW, DIB_RGB_COLORS, DMORIENT_LANDSCAPE, DMORIENT_PORTRAIT, DM_IN_BUFFER,
-        DM_ORIENTATION, DM_OUT_BUFFER, DM_PAPERLENGTH, DM_PAPERWIDTH, FW_BOLD, HORZRES, LOGPIXELSX,
-        LOGPIXELSY, MM_TEXT, NULL_BRUSH, OUT_DEFAULT_PRECIS, PHYSICALHEIGHT, PHYSICALOFFSETX,
-        PHYSICALOFFSETY, PHYSICALWIDTH, TRANSPARENT, VERTRES, WHITENESS,
+        CreateDCW, CreateFontW, DeleteDC, DeleteObject, GetDeviceCaps, GetStockObject, LineTo,
+        MoveToEx, PatBlt, Rectangle, SelectObject, SetBkMode, SetDIBitsToDevice, SetMapMode,
+        SetTextColor, TextOutW, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLACK_PEN, CLEARTYPE_QUALITY,
+        CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH, DEVMODEW, DIB_RGB_COLORS,
+        DMORIENT_LANDSCAPE, DMORIENT_PORTRAIT, DM_IN_BUFFER, DM_ORIENTATION, DM_OUT_BUFFER,
+        DM_PAPERLENGTH, DM_PAPERWIDTH, FW_BOLD, HORZRES, LOGPIXELSX, LOGPIXELSY, MM_TEXT,
+        NULL_BRUSH, OUT_DEFAULT_PRECIS, PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY,
+        PHYSICALWIDTH, TRANSPARENT, VERTRES, WHITENESS,
     },
     Graphics::Printing::{
         ClosePrinter, DocumentPropertiesW, OpenPrinterW, PRINTER_ACCESS_USE, PRINTER_DEFAULTSW,
@@ -510,22 +509,36 @@ fn draw_monochrome_runs(
     bitmap: &crate::render::bitmap_ops::Bitmap,
 ) -> Result<(), String> {
     let runs = monochrome_black_runs(bitmap, 210)?;
-    tracing::info!("使用基础 GDI 绘制黑色 run：{} 段", runs.len());
-    let brush = unsafe { GetStockObject(BLACK_BRUSH) };
-    if brush.is_null() {
-        return Err("获取 GDI 黑色画刷失败".to_string());
+    tracing::info!("使用基础 GDI 线条绘制黑色 run：{} 段", runs.len());
+    let pen = unsafe { GetStockObject(BLACK_PEN) };
+    if pen.is_null() {
+        return Err("获取 GDI 黑色画笔失败".to_string());
     }
+    let old_pen = unsafe { SelectObject(hdc, pen) };
+    if old_pen.is_null() {
+        return Err("选择 GDI 黑色画笔失败".to_string());
+    }
+    // 有些标签机驱动会丢弃 1px 发丝线，因此每个黑色 run 绘制相邻两行，
+    // 在保持物理尺寸基本不变的前提下提高驱动接收 GDI 图元的概率。
+    let stroke_height = 2;
     for run in runs {
-        let rect = RECT {
-            left: run.x,
-            top: run.y,
-            right: run.x + run.width,
-            bottom: run.y + 1,
-        };
-        let ok = unsafe { FillRect(hdc, &rect, brush) };
-        if ok == 0 {
-            return Err("GDI 黑白栅格绘制失败".to_string());
+        for dy in 0..stroke_height {
+            let y = run.y + dy;
+            if y >= bitmap.height_px as i32 {
+                continue;
+            }
+            let moved = unsafe { MoveToEx(hdc, run.x, y, ptr::null_mut()) };
+            let drawn = unsafe { LineTo(hdc, run.x + run.width, y) };
+            if moved == 0 || drawn == 0 {
+                unsafe {
+                    SelectObject(hdc, old_pen);
+                }
+                return Err("GDI 黑白线条绘制失败".to_string());
+            }
         }
+    }
+    unsafe {
+        SelectObject(hdc, old_pen);
     }
     Ok(())
 }
