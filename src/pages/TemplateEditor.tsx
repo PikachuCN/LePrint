@@ -990,11 +990,17 @@ function TextFields({ component, updateField }: ComponentSpecificFieldsProps) {
   return (
     <>
       <FieldLabel label="固定文本">
-        <Input.TextArea value={textInput(component.text)} autoSize={{ minRows: 2, maxRows: 4 }} onChange={(value) => updateField('text', value)} />
+        <Input.TextArea
+          value={textInput(component.text)}
+          autoSize={{ minRows: 2, maxRows: 4 }}
+          placeholder="使用人:{{assetName}}"
+          onChange={(value) => updateField('text', value)}
+        />
       </FieldLabel>
       <FieldLabel label="绑定字段">
         <Input value={textInput(component.binding)} placeholder="assetCode" onChange={(value) => updateField('binding', value)} />
       </FieldLabel>
+      <Paragraph type="secondary">固定文本支持变量，例如：使用人:{'{{assetName}}'}。如果填写绑定字段，将优先使用绑定字段的值。</Paragraph>
       <Grid.Row gutter={[8, 8]}>
         <Grid.Col span={12}>
           <FieldLabel label="字号 pt">
@@ -1065,11 +1071,17 @@ function QrCodeFields({ component, updateField }: ComponentSpecificFieldsProps) 
   return (
     <>
       <FieldLabel label="固定值">
-        <Input.TextArea value={textInput(component.value)} autoSize={{ minRows: 2, maxRows: 4 }} onChange={(value) => updateField('value', value)} />
+        <Input.TextArea
+          value={textInput(component.value)}
+          autoSize={{ minRows: 2, maxRows: 4 }}
+          placeholder="资产:{{assetCode}}"
+          onChange={(value) => updateField('value', value)}
+        />
       </FieldLabel>
       <FieldLabel label="绑定字段">
         <Input value={textInput(component.binding)} placeholder="assetCode" onChange={(value) => updateField('binding', value)} />
       </FieldLabel>
+      <Paragraph type="secondary">固定值支持变量组合；填写绑定字段时优先使用绑定字段。</Paragraph>
       <FieldLabel label="纠错等级">
         <Select value={stringOr(component.raw.errorCorrection, 'M')} onChange={(value) => updateField('errorCorrection', value)}>
           <Select.Option value="L">L</Select.Option>
@@ -1086,11 +1098,16 @@ function BarcodeFields({ component, updateField }: ComponentSpecificFieldsProps)
   return (
     <>
       <FieldLabel label="固定值">
-        <Input value={textInput(component.value)} onChange={(value) => updateField('value', value)} />
+        <Input
+          value={textInput(component.value)}
+          placeholder="单号:{{waybillNo}}"
+          onChange={(value) => updateField('value', value)}
+        />
       </FieldLabel>
       <FieldLabel label="绑定字段">
         <Input value={textInput(component.binding)} placeholder="assetCode" onChange={(value) => updateField('binding', value)} />
       </FieldLabel>
+      <Paragraph type="secondary">固定值支持变量组合；条码格式仍需能编码最终替换后的文本。</Paragraph>
       <FieldLabel label="格式">
         <Select value={stringOr(component.raw.format, 'CODE128')} onChange={(value) => updateField('format', value)}>
           <Select.Option value="CODE128">CODE128</Select.Option>
@@ -1415,7 +1432,7 @@ function resolveComponentValue(component: EditorComponent, data: Record<string, 
   if (component.binding) {
     return valueToText(resolveBinding(data, component.binding));
   }
-  return component.text ?? component.value ?? '';
+  return interpolateTemplateText(component.text ?? component.value ?? '', data);
 }
 
 function resolveBinding(data: Record<string, unknown>, binding: string) {
@@ -1435,6 +1452,12 @@ function valueToText(value: unknown) {
     return String(value);
   }
   return JSON.stringify(value);
+}
+
+function interpolateTemplateText(template: string, data: Record<string, unknown>) {
+  return template.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_, binding: string) =>
+    valueToText(resolveBinding(data, binding.trim())),
+  );
 }
 
 function flexAlign(align: string) {

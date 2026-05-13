@@ -123,6 +123,25 @@ px = mm / 25.4 * dpi
 
 当前 GDI 预览路径和结构化 HTML 路径都已接入自动缩放。HTML 路径会等待字体加载完成后设置 `window.__LABEL_READY__ = true`，后续 WebView2 捕获可以复用同一套就绪信号。
 
+`text` 字段也支持变量插值，因此可以写组合文案，而不是只能选择固定文本或单个绑定字段：
+
+```json
+{
+  "id": "owner",
+  "type": "text",
+  "xMm": 2,
+  "yMm": 21,
+  "widthMm": 32,
+  "heightMm": 5,
+  "text": "使用人:{{assetName}}",
+  "style": {
+    "fontSizePt": 8
+  }
+}
+```
+
+如果同时填写 `binding` 和 `text`，渲染器会优先使用 `binding` 对应的值；只有未填写 `binding` 时才会对 `text` 做 `{{变量}}` 插值。
+
 ### qrcode
 
 ```json
@@ -137,6 +156,8 @@ px = mm / 25.4 * dpi
   "errorCorrection": "M"
 }
 ```
+
+`value` 支持变量插值，例如 `"value": "资产:{{assetCode}}"`。如果同时填写 `binding` 和 `value`，优先使用 `binding`。
 
 ### barcode
 
@@ -153,6 +174,8 @@ px = mm / 25.4 * dpi
   "showText": true
 }
 ```
+
+`value` 支持变量插值，例如 `"value": "单号:{{waybillNo}}"`。条码组件仍要求最终替换后的文本能被所选条码格式编码。
 
 `format` 当前支持：
 

@@ -77,7 +77,12 @@ fn component_html(component: &LabelComponent, data: &Value, dpi: u32) -> Result<
                 .binding
                 .as_deref()
                 .and_then(|binding| variable::resolve_binding(data, binding))
-                .or_else(|| component.text.clone())
+                .or_else(|| {
+                    component
+                        .text
+                        .as_deref()
+                        .map(|text| variable::interpolate_text(text, data))
+                })
                 .unwrap_or_default();
             let mut style = base_style(&component.base, dpi);
             if let Some(font_size) = component.style.font_size_pt {
@@ -140,7 +145,12 @@ fn component_html(component: &LabelComponent, data: &Value, dpi: u32) -> Result<
                 .binding
                 .as_deref()
                 .and_then(|binding| variable::resolve_binding(data, binding))
-                .or_else(|| component.value.clone())
+                .or_else(|| {
+                    component
+                        .value
+                        .as_deref()
+                        .map(|value| variable::interpolate_text(value, data))
+                })
                 .unwrap_or_default();
             let mut style = base_style(&component.base, dpi);
             style.push_str("display:flex;align-items:center;justify-content:center;");
@@ -158,7 +168,12 @@ fn component_html(component: &LabelComponent, data: &Value, dpi: u32) -> Result<
                 .binding
                 .as_deref()
                 .and_then(|binding| variable::resolve_binding(data, binding))
-                .or_else(|| component.value.clone())
+                .or_else(|| {
+                    component
+                        .value
+                        .as_deref()
+                        .map(|value| variable::interpolate_text(value, data))
+                })
                 .unwrap_or_default();
             let mut style = base_style(&component.base, dpi);
             style.push_str("display:flex;flex-direction:column;align-items:stretch;justify-content:center;background:#fff;");
@@ -345,5 +360,25 @@ mod tests {
         assert!(html.contains("width:400px;height:240px"));
         assert!(html.contains("left:16px;top:16px;width:256px;height:40px"));
         assert!(html.contains("background-size:80px 80px,80px 80px"));
+    }
+
+    #[test]
+    fn interpolates_structured_text_component_template() {
+        let mut template = defaults::asset_50x30_template();
+        if let LabelComponent::Text(component) = &mut template.components[0] {
+            component.binding = None;
+            component.text = Some("使用人:{{ assetName }}".to_string());
+        }
+
+        let html = build_label_html(
+            &template,
+            &json!({
+                "assetName": "王五"
+            }),
+            false,
+        )
+        .expect("构建 HTML 失败");
+
+        assert!(html.contains("使用人:王五"));
     }
 }

@@ -530,7 +530,12 @@ impl GdiCanvas {
                     .binding
                     .as_deref()
                     .and_then(|binding| variable::resolve_binding(data, binding))
-                    .or_else(|| component.text.clone())
+                    .or_else(|| {
+                        component
+                            .text
+                            .as_deref()
+                            .map(|text| variable::interpolate_text(text, data))
+                    })
                     .unwrap_or_default();
                 self.draw_text_box(
                     &component.base,
@@ -557,7 +562,12 @@ impl GdiCanvas {
                     .binding
                     .as_deref()
                     .and_then(|binding| variable::resolve_binding(data, binding))
-                    .or_else(|| component.value.clone())
+                    .or_else(|| {
+                        component
+                            .value
+                            .as_deref()
+                            .map(|value| variable::interpolate_text(value, data))
+                    })
                     .unwrap_or_default();
                 self.draw_qrcode(
                     &component.base,
@@ -573,7 +583,12 @@ impl GdiCanvas {
                     .binding
                     .as_deref()
                     .and_then(|binding| variable::resolve_binding(data, binding))
-                    .or_else(|| component.value.clone())
+                    .or_else(|| {
+                        component
+                            .value
+                            .as_deref()
+                            .map(|value| variable::interpolate_text(value, data))
+                    })
                     .unwrap_or_default();
                 self.draw_barcode(
                     &component.base,
