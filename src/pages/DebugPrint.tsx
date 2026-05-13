@@ -13,7 +13,7 @@ import {
 } from '@arco-design/web-react';
 import { IconDownload, IconPrinter, IconRefresh, IconSave } from '@arco-design/web-react/icon';
 import type { CSSProperties } from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   createPrintJob,
   exportRenderedPng,
@@ -67,8 +67,10 @@ export function DebugPrint() {
   const [customPaperSize, setCustomPaperSize] = useState({ widthMm: 50, heightMm: 30 });
   const [customPaperName, setCustomPaperName] = useState('自定义纸张');
   const [calibration, setCalibration] = useState<PrinterCalibration>(() =>
-    createDefaultCalibration('Microsoft Print to PDF', defaultPaper.id, 203),
+    createDefaultCalibration('', defaultPaper.id, 203),
   );
+  const calibrationLoadKeyRef = useRef('');
+  const capabilitiesLoadingRef = useRef(false);
 
   const customPaper = useMemo(
     () => ({
@@ -143,37 +145,49 @@ export function DebugPrint() {
   }, [calibration.printerName]);
 
   useEffect(() => {
-    if (!paperOptions.some((paper) => paper.id === selectedPaperId)) {
-      setSelectedPaperId(paperOptions[0]?.id ?? defaultPaper.id);
+    if (paperOptions.some((paper) => paper.id === selectedPaperId)) {
+      return;
     }
+    const nextPaperId = paperOptions[0]?.id ?? defaultPaper.id;
+    setSelectedPaperId((current) => (current === nextPaperId ? current : nextPaperId));
   }, [paperOptions, selectedPaperId]);
 
   useEffect(() => {
     if (calibration.paperKey === selectedPaper.id) {
       return;
     }
-    setCalibration((current) => ({
-      ...current,
-      paperKey: selectedPaper.id,
-    }));
+    setCalibration((current) => (
+      current.paperKey === selectedPaper.id
+        ? current
+        : {
+            ...current,
+            paperKey: selectedPaper.id,
+          }
+    ));
   }, [calibration.paperKey, selectedPaper.id]);
 
   useEffect(() => {
-    if (!calibration.printerName || !calibration.paperKey || !calibration.dpi) {
+    if (!calibration.printerName || !calibration.paperKey || !calibration.dpi || capabilitiesLoadingRef.current) {
       return;
     }
     void loadSavedCalibration(calibration.printerName, calibration.paperKey, calibration.dpi);
-  }, [calibration.printerName, calibration.paperKey, calibration.dpi]);
+  }, [calibration.printerName, calibration.paperKey, calibration.dpi, loadingCapabilities]);
 
   useEffect(() => {
     if (!isCustomPaper) {
       return;
     }
-    setCustomPaperSize({
-      widthMm: roundMm(rotatedTemplateSize.widthMm),
-      heightMm: roundMm(rotatedTemplateSize.heightMm),
+    const widthMm = roundMm(rotatedTemplateSize.widthMm);
+    const heightMm = roundMm(rotatedTemplateSize.heightMm);
+    setCustomPaperSize((current) => (
+      current.widthMm === widthMm && current.heightMm === heightMm
+        ? current
+        : { widthMm, heightMm }
+    ));
+    setSelectedPaperId((current) => {
+      const nextPaperId = customPaperId(widthMm, heightMm);
+      return current === nextPaperId ? current : nextPaperId;
     });
-    setSelectedPaperId(customPaperId(rotatedTemplateSize.widthMm, rotatedTemplateSize.heightMm));
   }, [isCustomPaper, rotatedTemplateSize.heightMm, rotatedTemplateSize.widthMm]);
 
   async function loadPrinters() {
@@ -183,7 +197,14 @@ export function DebugPrint() {
       setPrinters(response.items);
       const defaultPrinter = response.items.find((printer) => printer.isDefault) ?? response.items[0];
       if (defaultPrinter) {
-        updatePrinter(defaultPrinter.name);
+        setCalibration((current) => (
+          current.printerName === defaultPrinter.name
+            ? current
+            : {
+                ...current,
+                printerName: defaultPrinter.name,
+              }
+        ));
       }
     } catch (error) {
       Message.error(error instanceof Error ? error.message : '读取打印机失败');
@@ -198,7 +219,8 @@ export function DebugPrint() {
       const response = await getTemplates();
       setTemplates(response.items);
       if (!response.items.some((template) => template.id === selectedTemplateId)) {
-        setSelectedTemplateId(response.items[0]?.id ?? '');
+        const nextTemplateId = response.items[0]?.id ?? '';
+        setSelectedTemplateId((current) => (current === nextTemplateId ? current : nextTemplateId));
       }
     } catch (error) {
       Message.error(error instanceof Error ? error.message : '读取模板失败');
@@ -208,6 +230,7 @@ export function DebugPrint() {
   }
 
   async function loadCapabilities(printerName: string) {
+    capabilitiesLoadingRef.current = true;
     setLoadingCapabilities(true);
     try {
       const response = await getPrinterCapabilities(printerName);
@@ -217,29 +240,39 @@ export function DebugPrint() {
           ? current
           : response.papers[0]?.id ?? defaultPaper.id,
       );
-      setCalibration((current) => ({
-        ...current,
-        dpi: toSupportedDpi(response.dpi.x, current.dpi),
-      }));
+      setCalibration((current) => {
+        const nextDpi = toSupportedDpi(response.dpi.x, current.dpi);
+        return current.dpi === nextDpi ? current : { ...current, dpi: nextDpi };
+      });
     } catch (error) {
       setCapabilities(null);
-      setSelectedPaperId(defaultPaper.id);
+      setSelectedPaperId((current) => (current === defaultPaper.id ? current : defaultPaper.id));
       Message.warning(error instanceof Error ? error.message : '读取打印机纸张能力失败，已使用默认 50x30');
     } finally {
+      capabilitiesLoadingRef.current = false;
       setLoadingCapabilities(false);
     }
   }
 
   async function loadSavedCalibration(printerName: string, paperKey: string, dpi: 203 | 300 | 600) {
+    const requestKey = `${printerName}\n${paperKey}\n${dpi}`;
+    calibrationLoadKeyRef.current = requestKey;
     try {
       const response = await getCalibration(printerName, paperKey, dpi);
-      setCalibration(response);
-    } catch (error) {
-      setCalibration((current) => ({
-        ...createDefaultCalibration(printerName, paperKey, dpi),
-        updatedAt: current.updatedAt,
-      }));
-      Message.warning(error instanceof Error ? error.message : '未读取到校准参数，已使用默认值');
+      if (calibrationLoadKeyRef.current === requestKey) {
+        setCalibration((current) => (calibrationEquals(current, response) ? current : response));
+      }
+    } catch {
+      if (calibrationLoadKeyRef.current !== requestKey) {
+        return;
+      }
+      setCalibration((current) => {
+        const next = {
+          ...createDefaultCalibration(printerName, paperKey, dpi),
+          updatedAt: current.updatedAt,
+        };
+        return calibrationEquals(current, next) ? current : next;
+      });
     }
   }
 
@@ -286,25 +319,36 @@ export function DebugPrint() {
   }
 
   function updateCalibration(patch: Partial<PrinterCalibration>) {
-    setCalibration((current) => ({
-      ...current,
-      ...patch,
-    }));
+    setCalibration((current) => {
+      const next = {
+        ...current,
+        ...patch,
+      };
+      return calibrationEquals(current, next) ? current : next;
+    });
   }
 
   function updatePrinter(printerName: string) {
-    setCalibration((current) => ({
-      ...current,
-      printerName,
-    }));
+    setCalibration((current) => (
+      current.printerName === printerName
+        ? current
+        : {
+            ...current,
+            printerName,
+          }
+    ));
   }
 
   function updatePaper(paperId: string) {
-    setSelectedPaperId(paperId);
-    setCalibration((current) => ({
-      ...current,
-      paperKey: paperId,
-    }));
+    setSelectedPaperId((current) => (current === paperId ? current : paperId));
+    setCalibration((current) => (
+      current.paperKey === paperId
+        ? current
+        : {
+            ...current,
+            paperKey: paperId,
+          }
+    ));
   }
 
   function updateCustomPaperName(name: string) {
@@ -317,7 +361,13 @@ export function DebugPrint() {
         widthMm: patch.widthMm ?? current.widthMm,
         heightMm: patch.heightMm ?? current.heightMm,
       };
-      setSelectedPaperId(customPaperId(next.widthMm, next.heightMm));
+      setSelectedPaperId((paperId) => {
+        const nextPaperId = customPaperId(next.widthMm, next.heightMm);
+        return paperId === nextPaperId ? paperId : nextPaperId;
+      });
+      if (current.widthMm === next.widthMm && current.heightMm === next.heightMm) {
+        return current;
+      }
       return next;
     });
   }
@@ -727,6 +777,22 @@ function createDefaultCalibration(
     mirrorY: false,
     updatedAt: new Date().toISOString(),
   };
+}
+
+function calibrationEquals(left: PrinterCalibration, right: PrinterCalibration) {
+  return (
+    left.printerName === right.printerName &&
+    left.paperKey === right.paperKey &&
+    left.dpi === right.dpi &&
+    left.offsetXmm === right.offsetXmm &&
+    left.offsetYmm === right.offsetYmm &&
+    left.scaleX === right.scaleX &&
+    left.scaleY === right.scaleY &&
+    left.rotation === right.rotation &&
+    left.mirrorX === right.mirrorX &&
+    left.mirrorY === right.mirrorY &&
+    left.updatedAt === right.updatedAt
+  );
 }
 
 function downloadDataUrl(dataUrl: string, fileName: string) {
