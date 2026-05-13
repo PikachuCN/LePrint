@@ -15,7 +15,7 @@ use windows_sys::Win32::{
         ClosePrinter, DocumentPropertiesW, OpenPrinterW, PRINTER_ACCESS_USE, PRINTER_DEFAULTSW,
         PRINTER_HANDLE,
     },
-    Storage::Xps::{EndDoc, EndPage, StartDocW, StartPage, DOCINFOW},
+    Storage::Xps::{AbortDoc, EndDoc, EndPage, StartDocW, StartPage, DOCINFOW},
 };
 
 use super::{
@@ -135,22 +135,29 @@ unsafe fn print_bitmap_with_hdc(
                 return Err("GDI StartPage 失败".to_string());
             }
 
-            let draw_result = draw_bitmap(hdc, job);
-
+            draw_bitmap(hdc, job)?;
             if EndPage(hdc) <= 0 {
                 return Err("GDI EndPage 失败".to_string());
             }
-            draw_result?;
         }
 
         Ok(())
     })();
 
-    if EndDoc(hdc) <= 0 {
-        return Err("GDI EndDoc 失败".to_string());
+    match print_result {
+        Ok(()) => {
+            if EndDoc(hdc) <= 0 {
+                return Err("GDI EndDoc 失败".to_string());
+            }
+            Ok(())
+        }
+        Err(error) => {
+            unsafe {
+                AbortDoc(hdc);
+            }
+            Err(error)
+        }
     }
-
-    print_result
 }
 
 unsafe fn print_self_test_with_hdc(
@@ -181,11 +188,20 @@ unsafe fn print_self_test_with_hdc(
         Ok(())
     })();
 
-    if EndDoc(hdc) <= 0 {
-        return Err("GDI EndDoc 失败".to_string());
+    match result {
+        Ok(()) => {
+            if EndDoc(hdc) <= 0 {
+                return Err("GDI EndDoc 失败".to_string());
+            }
+            Ok(())
+        }
+        Err(error) => {
+            unsafe {
+                AbortDoc(hdc);
+            }
+            Err(error)
+        }
     }
-
-    result
 }
 
 fn draw_self_test(hdc: *mut std::ffi::c_void) -> Result<(), String> {
