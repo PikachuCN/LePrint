@@ -2,14 +2,14 @@ use std::{mem, ptr};
 
 use windows_sys::Win32::{
     Graphics::Gdi::{
-        BitBlt, CreateCompatibleDC, CreateDCW, CreateDIBSection, CreateFontW, DeleteDC,
-        DeleteObject, GetDeviceCaps, GetStockObject, LineTo, MoveToEx, PatBlt, Rectangle,
-        SelectObject, SetBkMode, SetMapMode, SetTextColor, TextOutW, BITMAPINFO, BITMAPINFOHEADER,
-        BI_RGB, BLACK_PEN, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH,
-        DEVMODEW, DIB_RGB_COLORS, DMORIENT_LANDSCAPE, DMORIENT_PORTRAIT, DM_IN_BUFFER,
-        DM_ORIENTATION, DM_OUT_BUFFER, DM_PAPERLENGTH, DM_PAPERWIDTH, FW_BOLD, HORZRES, LOGPIXELSX,
-        LOGPIXELSY, MM_TEXT, NULL_BRUSH, OUT_DEFAULT_PRECIS, PHYSICALHEIGHT, PHYSICALOFFSETX,
-        PHYSICALOFFSETY, PHYSICALWIDTH, SRCCOPY, TRANSPARENT, VERTRES, WHITENESS,
+        CreateDCW, CreateFontW, DeleteDC, DeleteObject, GetDeviceCaps, GetStockObject, LineTo,
+        MoveToEx, PatBlt, Rectangle, SelectObject, SetBkMode, SetMapMode, SetTextColor,
+        StretchDIBits, TextOutW, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLACK_PEN,
+        CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH, DEVMODEW,
+        DIB_RGB_COLORS, DMORIENT_LANDSCAPE, DMORIENT_PORTRAIT, DMPAPER_USER, DM_IN_BUFFER,
+        DM_ORIENTATION, DM_OUT_BUFFER, DM_PAPERLENGTH, DM_PAPERSIZE, DM_PAPERWIDTH, FW_BOLD,
+        HORZRES, LOGPIXELSX, LOGPIXELSY, MM_TEXT, NULL_BRUSH, OUT_DEFAULT_PRECIS, PHYSICALHEIGHT,
+        PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH, SRCCOPY, TRANSPARENT, VERTRES, WHITENESS,
     },
     Graphics::Printing::{
         ClosePrinter, DocumentPropertiesW, OpenPrinterW, PRINTER_ACCESS_USE, PRINTER_DEFAULTSW,
@@ -40,7 +40,15 @@ pub fn print_bitmap(job: PrintBitmapJob) -> Result<PrintJobResult, String> {
         .as_mut()
         .map(|value| value.as_mut_ptr().cast::<DEVMODEW>())
         .unwrap_or(ptr::null_mut());
-    let hdc = unsafe { CreateDCW(ptr::null(), printer_name.as_ptr(), ptr::null(), devmode_ptr) };
+    let driver_name = to_wide("WINSPOOL");
+    let hdc = unsafe {
+        CreateDCW(
+            driver_name.as_ptr(),
+            printer_name.as_ptr(),
+            ptr::null(),
+            devmode_ptr,
+        )
+    };
     if hdc.is_null() {
         return Err(format!("GDI 创建设备上下文失败：{}", job.printer_name));
     }
@@ -62,9 +70,10 @@ pub fn print_gdi_self_test(
 ) -> Result<PrintJobResult, String> {
     let printer_name_wide = to_wide(printer_name);
     let mut devmode = custom_paper_devmode(&printer_name_wide, &paper_size)?;
+    let driver_name = to_wide("WINSPOOL");
     let hdc = unsafe {
         CreateDCW(
-            ptr::null(),
+            driver_name.as_ptr(),
             printer_name_wide.as_ptr(),
             ptr::null(),
             devmode.as_mut_ptr().cast::<DEVMODEW>(),
@@ -236,8 +245,16 @@ fn draw_bitmap(hdc: *mut std::ffi::c_void, job: &PrintBitmapJob) -> Result<(), S
     let metrics = device_metrics(hdc)?;
     let target = target_device_rect(&metrics, bitmap)?;
     let device_bitmap = scale_bitmap_to_device_dpi(bitmap, &target)?;
-    let memory_bitmap =
-        MemoryBitmap::from_bitmap(hdc, &device_bitmap, metrics.dpi_x, metrics.dpi_y)?;
+    let dib = rgba_to_bgra_dib_section_bytes(
+        device_bitmap.width_px,
+        device_bitmap.height_px,
+        &device_bitmap.rgba_bytes,
+    )?;
+    let bitmap_info = dib_bitmap_info(
+        device_bitmap.width_px,
+        device_bitmap.height_px,
+        dib.bytes.len(),
+    );
     let whiteness = bitmap_whiteness(bitmap);
     let runs = monochrome_black_runs(&device_bitmap, 210)?;
     tracing::info!(
@@ -262,24 +279,28 @@ fn draw_bitmap(hdc: *mut std::ffi::c_void, job: &PrintBitmapJob) -> Result<(), S
         PatBlt(hdc, 0, 0, target.width_px, target.height_px, WHITENESS);
         SetMapMode(hdc, MM_TEXT);
     }
-    let copied = unsafe {
-        BitBlt(
+    let lines = unsafe {
+        StretchDIBits(
             hdc,
             0,
             0,
             target.width_px,
             target.height_px,
-            memory_bitmap.dc,
             0,
             0,
+            device_bitmap.width_px as i32,
+            device_bitmap.height_px as i32,
+            dib.bytes.as_ptr().cast(),
+            &bitmap_info,
+            DIB_RGB_COLORS,
             SRCCOPY,
         )
     };
 
-    if copied == 0 {
-        tracing::warn!("GDI BitBlt 返回失败，继续使用基础 GDI 黑白线条绘制");
+    if lines <= 0 {
+        tracing::warn!("GDI StretchDIBits 返回失败，继续使用基础 GDI 黑白线条绘制");
     } else {
-        tracing::info!("GDI BitBlt 已提交设备像素位图");
+        tracing::info!("GDI StretchDIBits 已提交 {lines} 行");
     }
     draw_monochrome_runs(hdc, &device_bitmap, Some(runs))?;
     if job.debug_grid {
@@ -396,10 +417,6 @@ fn scale_device_px(bitmap_px: u32, bitmap_dpi: u32, printer_dpi: u32) -> i32 {
         .max(1.0) as i32
 }
 
-fn dpi_to_pels_per_meter(dpi: u32) -> i32 {
-    (f64::from(dpi) / 0.0254).round() as i32
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct BgraDibSectionBytes {
     bytes: Vec<u8>,
@@ -439,6 +456,25 @@ fn rgba_to_bgra_dib_section_bytes(
     Ok(BgraDibSectionBytes { bytes, stride })
 }
 
+fn dib_bitmap_info(width_px: u32, height_px: u32, byte_len: usize) -> BITMAPINFO {
+    BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width_px as i32,
+            biHeight: -(height_px as i32),
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB,
+            biSizeImage: byte_len as u32,
+            biXPelsPerMeter: 0,
+            biYPelsPerMeter: 0,
+            biClrUsed: 0,
+            biClrImportant: 0,
+        },
+        bmiColors: [Default::default()],
+    }
+}
+
 fn scale_bitmap_to_device_dpi(
     bitmap: &crate::render::bitmap_ops::Bitmap,
     target: &DeviceRect,
@@ -471,98 +507,6 @@ fn scale_bitmap_to_device_dpi(
         dpi_y: bitmap.dpi_y,
         rgba_bytes,
     })
-}
-
-struct MemoryBitmap {
-    dc: *mut std::ffi::c_void,
-    bitmap: *mut std::ffi::c_void,
-    old_bitmap: *mut std::ffi::c_void,
-}
-
-impl MemoryBitmap {
-    fn from_bitmap(
-        target_hdc: *mut std::ffi::c_void,
-        bitmap: &crate::render::bitmap_ops::Bitmap,
-        dpi_x: u32,
-        dpi_y: u32,
-    ) -> Result<Self, String> {
-        let dib =
-            rgba_to_bgra_dib_section_bytes(bitmap.width_px, bitmap.height_px, &bitmap.rgba_bytes)?;
-        let bitmap_info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: bitmap.width_px as i32,
-                biHeight: -(bitmap.height_px as i32),
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB,
-                biSizeImage: dib.bytes.len() as u32,
-                biXPelsPerMeter: dpi_to_pels_per_meter(dpi_x),
-                biYPelsPerMeter: dpi_to_pels_per_meter(dpi_y),
-                biClrUsed: 0,
-                biClrImportant: 0,
-            },
-            bmiColors: [Default::default()],
-        };
-
-        let dc = unsafe { CreateCompatibleDC(target_hdc) };
-        if dc.is_null() {
-            return Err("创建 GDI 内存 DC 失败".to_string());
-        }
-
-        let mut bits: *mut std::ffi::c_void = ptr::null_mut();
-        let hbitmap = unsafe {
-            CreateDIBSection(
-                dc,
-                &bitmap_info,
-                DIB_RGB_COLORS,
-                &mut bits,
-                ptr::null_mut(),
-                0,
-            )
-        };
-        if hbitmap.is_null() || bits.is_null() {
-            unsafe {
-                DeleteDC(dc);
-            }
-            return Err("创建 GDI DIBSection 失败".to_string());
-        }
-
-        unsafe {
-            ptr::copy_nonoverlapping(dib.bytes.as_ptr(), bits.cast::<u8>(), dib.bytes.len());
-        }
-
-        let old_bitmap = unsafe { SelectObject(dc, hbitmap) };
-        if old_bitmap.is_null() {
-            unsafe {
-                DeleteObject(hbitmap);
-                DeleteDC(dc);
-            }
-            return Err("选择 GDI DIBSection 到内存 DC 失败".to_string());
-        }
-
-        Ok(Self {
-            dc,
-            bitmap: hbitmap,
-            old_bitmap,
-        })
-    }
-}
-
-impl Drop for MemoryBitmap {
-    fn drop(&mut self) {
-        unsafe {
-            if !self.dc.is_null() {
-                if !self.old_bitmap.is_null() {
-                    SelectObject(self.dc, self.old_bitmap);
-                }
-                if !self.bitmap.is_null() {
-                    DeleteObject(self.bitmap);
-                }
-                DeleteDC(self.dc);
-            }
-        }
-    }
 }
 
 fn draw_diagnostic_frame(hdc: *mut std::ffi::c_void, target: &DeviceRect) -> Result<(), String> {
@@ -825,10 +769,11 @@ fn apply_custom_paper_fields(
     unsafe {
         let printer_fields = &mut devmode.Anonymous1.Anonymous1;
         printer_fields.dmOrientation = orientation as i16;
+        printer_fields.dmPaperSize = DMPAPER_USER as i16;
         printer_fields.dmPaperWidth = width_tenths_mm;
         printer_fields.dmPaperLength = length_tenths_mm;
     }
-    devmode.dmFields |= DM_ORIENTATION | DM_PAPERWIDTH | DM_PAPERLENGTH;
+    devmode.dmFields |= DM_ORIENTATION | DM_PAPERSIZE | DM_PAPERWIDTH | DM_PAPERLENGTH;
 }
 
 fn paper_orientation(paper_size: &paper::PaperSize) -> u32 {
@@ -888,12 +833,12 @@ mod tests {
         assert_eq!(devmode.dmSize, mem::size_of::<DEVMODEW>() as u16);
         assert_eq!(
             devmode.dmFields,
-            DM_ORIENTATION | DM_PAPERWIDTH | DM_PAPERLENGTH
+            DM_ORIENTATION | DM_PAPERSIZE | DM_PAPERWIDTH | DM_PAPERLENGTH
         );
         unsafe {
             let printer_fields = devmode.Anonymous1.Anonymous1;
             assert_eq!(printer_fields.dmOrientation, DMORIENT_LANDSCAPE as i16);
-            assert_eq!(printer_fields.dmPaperSize, 0);
+            assert_eq!(printer_fields.dmPaperSize, DMPAPER_USER as i16);
             assert_eq!(printer_fields.dmPaperWidth, 500);
             assert_eq!(printer_fields.dmPaperLength, 300);
         }
@@ -907,7 +852,7 @@ mod tests {
         unsafe {
             let printer_fields = devmode.Anonymous1.Anonymous1;
             assert_eq!(printer_fields.dmOrientation, DMORIENT_PORTRAIT as i16);
-            assert_eq!(printer_fields.dmPaperSize, 0);
+            assert_eq!(printer_fields.dmPaperSize, DMPAPER_USER as i16);
             assert_eq!(printer_fields.dmPaperWidth, 400);
             assert_eq!(printer_fields.dmPaperLength, 800);
         }
