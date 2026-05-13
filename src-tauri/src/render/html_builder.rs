@@ -2,7 +2,7 @@ use qrcodegen::{QrCode, QrCodeEcc};
 use serde_json::Value;
 
 use crate::template::{
-    schema::{BorderStyle, ComponentBase, LabelComponent, LabelTemplate, TemplateMode},
+    schema::{BorderStyle, CodeStyle, ComponentBase, LabelComponent, LabelTemplate, TemplateMode},
     variable,
 };
 
@@ -148,12 +148,18 @@ fn component_html(component: &LabelComponent, data: &Value, dpi: u32) -> Result<
                 style.push_str(&format!("text-align:{};", sanitize_css_value(align)));
             }
 
+            let content_html = if component.binding.is_some() {
+                escape_html(&text)
+            } else {
+                rich_text_to_html(&text)
+            };
+
             Ok(format!(
                 "<div class=\"cmp text\" data-cmp-id=\"{}\"{} style=\"{}\"><span class=\"cmp-text-content\">{}</span></div>",
                 escape_html(&component.base.id),
                 auto_fit_attrs,
                 style,
-                escape_html(&text)
+                content_html
             ))
         }
         LabelComponent::Qrcode(component) => {
@@ -170,6 +176,7 @@ fn component_html(component: &LabelComponent, data: &Value, dpi: u32) -> Result<
                 .unwrap_or_default();
             let mut style = base_style(&component.base, dpi);
             style.push_str("display:flex;align-items:center;justify-content:center;");
+            push_code_style(&mut style, component.style.as_ref());
             let svg = qrcode_svg(&value, component.error_correction.as_deref())?;
             Ok(format!(
                 "<div class=\"cmp qrcode\" data-cmp-id=\"{}\" data-qr-value=\"{}\" style=\"{}\">{}</div>",
@@ -193,6 +200,7 @@ fn component_html(component: &LabelComponent, data: &Value, dpi: u32) -> Result<
                 .unwrap_or_default();
             let mut style = base_style(&component.base, dpi);
             style.push_str("display:flex;flex-direction:column;align-items:stretch;justify-content:center;background:#fff;");
+            push_code_style(&mut style, component.style.as_ref());
             let svg = barcode::barcode_svg(&value, component.format.as_deref())?;
             let text = if component.show_text.unwrap_or(false) {
                 let font_size = pt_to_px(7.0, dpi);
@@ -262,12 +270,27 @@ fn component_is_visible(component: &LabelComponent) -> bool {
 }
 
 fn border_style(border: &BorderStyle) -> String {
+    if border.width_px == 0 {
+        return String::new();
+    }
+
     format!(
         "border:{}px {} {};",
         border.width_px,
         sanitize_css_value(border.style.as_deref().unwrap_or("solid")),
         sanitize_css_value(&border.color)
     )
+}
+
+fn push_code_style(style: &mut String, code_style: Option<&CodeStyle>) {
+    if let Some(code_style) = code_style {
+        if let Some(background) = &code_style.background {
+            style.push_str(&format!("background:{};", sanitize_css_value(background)));
+        }
+        if let Some(border) = &code_style.border {
+            style.push_str(&border_style(border));
+        }
+    }
 }
 
 fn horizontal_flex_align(align: Option<&str>) -> &'static str {
@@ -375,6 +398,77 @@ fn sanitize_html_css(value: &str) -> String {
         .replace("javascript:", "")
 }
 
+fn rich_text_to_html(input: &str) -> String {
+    let chars: Vec<char> = input.chars().collect();
+    let mut output = String::new();
+    let mut index = 0_usize;
+
+    while index < chars.len() {
+        if chars[index] == '\\' {
+            if let Some(next) = chars.get(index + 1) {
+                output.push_str(&escape_html(&next.to_string()));
+                index += 2;
+            } else {
+                output.push('\\');
+                index += 1;
+            }
+            continue;
+        }
+
+        let markers = [
+            ("++", "<u>", "</u>"),
+            ("~~", "<s>", "</s>"),
+            ("^", "<sup>", "</sup>"),
+            ("~", "<sub>", "</sub>"),
+        ];
+        if let Some((marker, open_tag, close_tag, end)) =
+            markers.iter().find_map(|(marker, open_tag, close_tag)| {
+                starts_with_marker(&chars, index, marker)
+                    .then(|| find_closing_marker(&chars, index + marker.chars().count(), marker))
+                    .flatten()
+                    .map(|end| (*marker, *open_tag, *close_tag, end))
+            })
+        {
+            let marker_len = marker.chars().count();
+            let inner: String = chars[index + marker_len..end].iter().collect();
+            output.push_str(open_tag);
+            output.push_str(&escape_html(&inner));
+            output.push_str(close_tag);
+            index = end + marker_len;
+            continue;
+        }
+
+        output.push_str(&escape_html(&chars[index].to_string()));
+        index += 1;
+    }
+
+    output
+}
+
+fn starts_with_marker(chars: &[char], index: usize, marker: &str) -> bool {
+    let marker_chars: Vec<char> = marker.chars().collect();
+    chars
+        .get(index..index + marker_chars.len())
+        .is_some_and(|slice| slice == marker_chars.as_slice())
+}
+
+fn find_closing_marker(chars: &[char], start: usize, marker: &str) -> Option<usize> {
+    let marker_len = marker.chars().count();
+    let mut index = start;
+    while index < chars.len() {
+        if chars[index] == '\\' {
+            index += 2;
+            continue;
+        }
+        if starts_with_marker(chars, index, marker) {
+            return Some(index);
+        }
+        index += 1;
+    }
+    let _ = marker_len;
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -451,5 +545,66 @@ mod tests {
         let html = build_label_html(&template, &json!({}), false).expect("构建 HTML 失败");
 
         assert!(!html.contains("data-cmp-id=\"title\""));
+    }
+
+    #[test]
+    fn renders_default_border_style_when_only_width_is_set() {
+        let mut template = defaults::asset_50x30_template();
+        if let LabelComponent::Text(component) = &mut template.components[0] {
+            component.style.border = Some(BorderStyle {
+                width_px: 1,
+                ..BorderStyle::default()
+            });
+        }
+
+        let html = build_label_html(&template, &json!({}), false).expect("构建 HTML 失败");
+
+        assert!(html.contains("border:1px solid #000;"));
+    }
+
+    #[test]
+    fn skips_zero_width_border() {
+        let border = BorderStyle {
+            width_px: 0,
+            color: "#f00".to_string(),
+            style: Some("dashed".to_string()),
+        };
+
+        assert!(border_style(&border).is_empty());
+    }
+
+    #[test]
+    fn renders_qrcode_and_barcode_border_style() {
+        let mut template = defaults::asset_50x30_template();
+        if let LabelComponent::Qrcode(component) = &mut template.components[4] {
+            component.style = Some(CodeStyle {
+                border: Some(BorderStyle {
+                    width_px: 2,
+                    color: "#111".to_string(),
+                    style: Some("solid".to_string()),
+                }),
+                background: Some("#fff".to_string()),
+            });
+        }
+
+        let html = build_label_html(&template, &json!({ "assetCode": "FA-1" }), false)
+            .expect("构建 HTML 失败");
+
+        assert!(html.contains("border:2px solid #111;"));
+        assert!(html.contains("background:#fff;"));
+    }
+
+    #[test]
+    fn renders_markdown_style_rich_text_after_interpolation() {
+        let mut template = defaults::asset_50x30_template();
+        if let LabelComponent::Text(component) = &mut template.components[0] {
+            component.binding = None;
+            component.text = Some("使用人:++{{assetName}}++ ~~旧~~ ^2^ ~n~".to_string());
+        }
+
+        let html = build_label_html(&template, &json!({ "assetName": "王五" }), false)
+            .expect("构建 HTML 失败");
+
+        assert!(html.contains("使用人:<u>王五</u> <s>旧</s> <sup>2</sup> <sub>n</sub>"));
     }
 }

@@ -657,6 +657,8 @@ Content-Type: application/json
 
 文本组件的 `style.verticalAlign` 支持 `top`、`middle`、`bottom`。预览和打印使用同一套 HTML 生成逻辑，`middle` 会在组件框内垂直居中。
 
+结构化模板的文本、矩形、二维码和条形码组件都支持统一 `style.border`。如果只传 `widthPx`，后端会默认补齐 `color: "#000"` 和 `style: "solid"`；`widthPx: 0` 表示不绘制边框。文本组件 `text` 字段支持轻量行内标记：`++下划线++`、`~~删除线~~`、`^上标^`、`~下标~`。行内标记仅作用于 `text` 字段，单独 `binding` 输出纯文本。
+
 ## POST /templates/render/export
 
 导出最终渲染 PNG。该接口与预览接口使用同样的请求体，但会把经过 BitmapOps 处理后的 PNG 写入 `%TEMP%/LabelPrintServer/`，并同时返回 `dataUrl` 便于网页下载。

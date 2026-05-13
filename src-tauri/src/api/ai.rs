@@ -231,6 +231,7 @@ fn mock_generate_template(request: &GenerateTemplateRequest) -> Result<LabelTemp
             value: None,
             binding: Some(first_field.name.clone()),
             error_correction: Some("M".to_string()),
+            style: None,
         })));
     }
 

@@ -900,7 +900,7 @@ fn schemas() -> Value {
                 "id": { "type": "string" },
                 "type": {
                     "type": "string",
-                    "enum": ["text", "qrcode", "barcode", "image", "rect", "line", "html"]
+                    "enum": ["text", "qrcode", "barcode", "rect", "table"]
                 },
                 "name": { "type": "string" },
                 "xMm": { "type": "number" },
@@ -913,6 +913,15 @@ fn schemas() -> Value {
                 "style": { "type": "object" }
             },
             "additionalProperties": true
+        },
+        "BorderStyle": {
+            "type": "object",
+            "properties": {
+                "widthPx": { "type": "integer", "default": 0 },
+                "color": { "type": "string", "default": "#000" },
+                "style": { "type": "string", "enum": ["solid", "dashed", "dotted"], "default": "solid" }
+            },
+            "additionalProperties": false
         },
         "PreviewRequest": {
             "type": "object",

@@ -1,4 +1,4 @@
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -115,6 +115,7 @@ pub struct QrCodeComponent {
     pub value: Option<String>,
     pub binding: Option<String>,
     pub error_correction: Option<String>,
+    pub style: Option<CodeStyle>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -126,6 +127,7 @@ pub struct BarcodeComponent {
     pub binding: Option<String>,
     pub format: Option<String>,
     pub show_text: Option<bool>,
+    pub style: Option<CodeStyle>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -163,10 +165,63 @@ pub struct RectStyle {
     pub background: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodeStyle {
+    pub border: Option<BorderStyle>,
+    pub background: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BorderStyle {
     pub width_px: u32,
     pub color: String,
     pub style: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BorderStyleInput {
+    width_px: Option<u32>,
+    color: Option<String>,
+    style: Option<String>,
+}
+
+impl Default for BorderStyle {
+    fn default() -> Self {
+        Self {
+            width_px: 0,
+            color: "#000".to_string(),
+            style: Some("solid".to_string()),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for BorderStyle {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let input = BorderStyleInput::deserialize(deserializer)?;
+        Ok(Self {
+            width_px: input.width_px.unwrap_or(0),
+            color: input.color.unwrap_or_else(|| "#000".to_string()),
+            style: Some(input.style.unwrap_or_else(|| "solid".to_string())),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deserializes_border_with_safe_defaults() {
+        let border: BorderStyle = serde_json::from_str(r#"{"widthPx":1}"#).expect("解析边框失败");
+
+        assert_eq!(border.width_px, 1);
+        assert_eq!(border.color, "#000");
+        assert_eq!(border.style.as_deref(), Some("solid"));
+    }
 }

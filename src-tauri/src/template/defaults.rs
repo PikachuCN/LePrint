@@ -82,6 +82,7 @@ pub fn asset_50x30_template() -> LabelTemplate {
                 value: None,
                 binding: Some("assetCode".to_string()),
                 error_correction: Some("M".to_string()),
+                style: None,
             })),
             LabelComponent::Rect(Box::new(RectComponent {
                 base: base("border", 0.5, 0.5, 49.0, 29.0),

@@ -82,6 +82,20 @@ px = mm / 25.4 * dpi
 - `zIndex`：编辑器层级标记。
 - `locked`：编辑器锁定状态；渲染和打印会忽略该字段。
 
+### 通用样式约定
+
+`border` 在文本、矩形、二维码和条形码样式中使用同一结构：
+
+```json
+{
+  "widthPx": 1,
+  "color": "#000",
+  "style": "solid"
+}
+```
+
+`widthPx` 默认 `0`，表示不绘制边框；`color` 默认 `#000`；`style` 默认 `solid`，可选 `solid`、`dashed`、`dotted`。旧模板中只保存了 `widthPx` 的边框对象会自动补齐黑色实线。
+
 ### text
 
 ```json
@@ -142,6 +156,17 @@ px = mm / 25.4 * dpi
 
 如果同时填写 `binding` 和 `text`，渲染器会优先使用 `binding` 对应的值；只有未填写 `binding` 时才会对 `text` 做 `{{变量}}` 插值。
 
+`text` 字段支持轻量行内标记，变量插值会先执行，再解析标记：
+
+| 标记 | 效果 | 示例 |
+| --- | --- | --- |
+| `++文字++` | 下划线 | `使用人:++{{assetName}}++` |
+| `~~文字~~` | 删除线 | `~~旧编号~~` |
+| `^文字^` | 上标 | `m^2^` |
+| `~文字~` | 下标 | `H~2~O` |
+
+标记不支持嵌套，未闭合时按普通文本处理；需要输出标记本身时可以使用反斜杠转义，例如 `\++文本\++`。
+
 ### qrcode
 
 ```json
@@ -153,11 +178,21 @@ px = mm / 25.4 * dpi
   "widthMm": 12,
   "heightMm": 12,
   "binding": "assetCode",
-  "errorCorrection": "M"
+  "errorCorrection": "M",
+  "style": {
+    "background": "#ffffff",
+    "border": {
+      "widthPx": 1,
+      "color": "#000",
+      "style": "solid"
+    }
+  }
 }
 ```
 
 `value` 支持变量插值，例如 `"value": "资产:{{assetCode}}"`。如果同时填写 `binding` 和 `value`，优先使用 `binding`。
+
+二维码组件支持 `style.background` 和 `style.border`。码图本身仍按白底黑码生成，以保证扫码稳定；背景和边框用于组件外框。
 
 ### barcode
 
@@ -171,7 +206,15 @@ px = mm / 25.4 * dpi
   "heightMm": 6,
   "binding": "waybillNo",
   "format": "CODE128",
-  "showText": true
+  "showText": true,
+  "style": {
+    "background": "#ffffff",
+    "border": {
+      "widthPx": 1,
+      "color": "#000",
+      "style": "solid"
+    }
+  }
 }
 ```
 
@@ -186,6 +229,8 @@ px = mm / 25.4 * dpi
 - `UPC`
 
 当前 `CODE128` 使用字符集 B，适合资产编号、面单号等可打印 ASCII 内容。EAN13、ITF 和 UPC 会按数字内容校验，后续会继续补齐更多条码格式细节和前端编辑约束。
+
+条形码组件支持 `style.background` 和 `style.border`。边框不会改变条码编码内容，但会占用组件内部空间，建议为条码保留足够高度。
 
 ### rect
 
@@ -205,6 +250,50 @@ px = mm / 25.4 * dpi
   }
 }
 ```
+
+### table 设计草案
+
+`table` 是下一阶段计划组件，本轮只定义设计，不接入运行时 schema。第一版推荐用于绑定数组行数据：
+
+```json
+{
+  "id": "itemsTable",
+  "type": "table",
+  "xMm": 2,
+  "yMm": 10,
+  "widthMm": 46,
+  "heightMm": 16,
+  "binding": "items",
+  "rowHeightMm": 4,
+  "header": {
+    "visible": true,
+    "heightMm": 4
+  },
+  "columns": [
+    {
+      "id": "name",
+      "title": "名称",
+      "binding": "name",
+      "widthMm": 24
+    },
+    {
+      "id": "qty",
+      "title": "数量",
+      "binding": "qty",
+      "widthMm": 10
+    }
+  ],
+  "style": {
+    "border": {
+      "widthPx": 1,
+      "color": "#000",
+      "style": "solid"
+    }
+  }
+}
+```
+
+`binding` 指向数据对象里的数组字段，例如 `items`。列绑定以当前行对象为上下文；需要引用根对象时使用 `$.assetCode`，行号使用 `index`。第一版表格只渲染组件高度内能容纳的行，不自动分页；批量打印仍由打印任务数据数组负责。
 
 ## 校验规则
 

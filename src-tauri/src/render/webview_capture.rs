@@ -37,7 +37,9 @@ use crate::{
         bitmap_ops::{mm_to_px, Bitmap},
     },
     template::{
-        schema::{BorderStyle, ComponentBase, LabelComponent, LabelTemplate, TemplateMode},
+        schema::{
+            BorderStyle, CodeStyle, ComponentBase, LabelComponent, LabelTemplate, TemplateMode,
+        },
         variable,
     },
 };
@@ -417,6 +419,7 @@ fn render_html_placeholder_bitmap(template: &LabelTemplate) -> Result<Bitmap, St
         false,
         None,
         None,
+        None,
         Some("center"),
         Some("middle"),
         None,
@@ -539,12 +542,17 @@ impl GdiCanvas {
                     .unwrap_or_default();
                 self.draw_text_box(
                     &component.base,
-                    &text,
+                    &if component.binding.is_some() {
+                        text
+                    } else {
+                        rich_text_to_plain_text(&text)
+                    },
                     component.style.font_size_pt.unwrap_or(9.0),
                     component.style.bold.unwrap_or(false),
                     component.style.italic.unwrap_or(false),
                     component.style.reverse.unwrap_or(false),
                     component.style.background.as_deref(),
+                    component.style.color.as_deref(),
                     component.style.border.as_ref(),
                     component.style.align.as_deref(),
                     component.style.vertical_align.as_deref(),
@@ -573,6 +581,7 @@ impl GdiCanvas {
                     &component.base,
                     &value,
                     component.error_correction.as_deref(),
+                    component.style.as_ref(),
                 )
             }
             LabelComponent::Barcode(component) => {
@@ -595,6 +604,7 @@ impl GdiCanvas {
                     &value,
                     component.format.as_deref(),
                     component.show_text.unwrap_or(false),
+                    component.style.as_ref(),
                 )
             }
             LabelComponent::Rect(component) => {
@@ -620,6 +630,7 @@ impl GdiCanvas {
         italic: bool,
         reverse: bool,
         background: Option<&str>,
+        color: Option<&str>,
         border: Option<&BorderStyle>,
         align: Option<&str>,
         vertical_align: Option<&str>,
@@ -639,11 +650,7 @@ impl GdiCanvas {
         }
 
         if let Some(border) = border {
-            self.stroke_rect(
-                rect,
-                parse_color(&border.color).unwrap_or_else(|| rgb(0, 0, 0)),
-                border.width_px,
-            )?;
+            self.stroke_border(rect, border)?;
         }
 
         let mut text_rect = inset_rect(rect, 2);
@@ -672,7 +679,7 @@ impl GdiCanvas {
                 if reverse {
                     rgb(255, 255, 255)
                 } else {
-                    rgb(0, 0, 0)
+                    color.and_then(parse_color).unwrap_or_else(|| rgb(0, 0, 0))
                 },
             );
         }
@@ -825,11 +832,7 @@ impl GdiCanvas {
             self.fill_rect(rect, color)?;
         }
         if let Some(border) = border {
-            self.stroke_rect(
-                rect,
-                parse_color(&border.color).unwrap_or_else(|| rgb(0, 0, 0)),
-                border.width_px,
-            )?;
+            self.stroke_border(rect, border)?;
         }
         Ok(())
     }
@@ -839,6 +842,7 @@ impl GdiCanvas {
         base: &ComponentBase,
         value: &str,
         error_correction: Option<&str>,
+        style: Option<&CodeStyle>,
     ) -> Result<(), String> {
         let ecc = match error_correction.unwrap_or("M") {
             "L" => QrCodeEcc::Low,
@@ -849,14 +853,21 @@ impl GdiCanvas {
         let code =
             QrCode::encode_text(value, ecc).map_err(|_| format!("生成二维码失败：{}", base.id))?;
         let rect = self.base_rect(base);
+        self.fill_rect(rect, code_background(style))?;
+        self.stroke_code_border(rect, style)?;
+
+        let content_rect = content_rect_after_border(rect, style);
         let size = code.size();
-        let width = (rect.right - rect.left).min(rect.bottom - rect.top).max(1);
+        let width = (content_rect.right - content_rect.left)
+            .min(content_rect.bottom - content_rect.top)
+            .max(1);
         let scale = (width / size).max(1);
         let qr_width = size * scale;
-        let start_x = rect.left + ((rect.right - rect.left - qr_width) / 2).max(0);
-        let start_y = rect.top + ((rect.bottom - rect.top - qr_width) / 2).max(0);
+        let start_x =
+            content_rect.left + ((content_rect.right - content_rect.left - qr_width) / 2).max(0);
+        let start_y =
+            content_rect.top + ((content_rect.bottom - content_rect.top - qr_width) / 2).max(0);
 
-        self.fill_rect(rect, rgb(255, 255, 255))?;
         for y in 0..size {
             for x in 0..size {
                 if code.get_module(x, y) {
@@ -881,22 +892,26 @@ impl GdiCanvas {
         value: &str,
         format: Option<&str>,
         show_text: bool,
+        style: Option<&CodeStyle>,
     ) -> Result<(), String> {
         let encoded = barcode::encode_barcode(value, format)?;
         let rect = self.base_rect(base);
+        self.fill_rect(rect, code_background(style))?;
+        self.stroke_code_border(rect, style)?;
+
+        let content_rect = content_rect_after_border(rect, style);
         let text_height = if show_text {
             mm_to_px(3.0, self.dpi) as i32
         } else {
             0
         };
         let barcode_rect = RECT {
-            left: rect.left,
-            top: rect.top,
-            right: rect.right,
-            bottom: (rect.bottom - text_height).max(rect.top + 1),
+            left: content_rect.left,
+            top: content_rect.top,
+            right: content_rect.right,
+            bottom: (content_rect.bottom - text_height).max(content_rect.top + 1),
         };
 
-        self.fill_rect(rect, rgb(255, 255, 255))?;
         draw_modules(self, barcode_rect, &encoded.modules)?;
 
         if show_text {
@@ -921,6 +936,7 @@ impl GdiCanvas {
                 false,
                 None,
                 None,
+                None,
                 Some("center"),
                 Some("middle"),
                 None,
@@ -930,6 +946,25 @@ impl GdiCanvas {
             )?;
         }
 
+        Ok(())
+    }
+
+    fn stroke_border(&self, rect: RECT, border: &BorderStyle) -> Result<(), String> {
+        if border.width_px == 0 {
+            return Ok(());
+        }
+
+        self.stroke_rect(
+            rect,
+            parse_color(&border.color).unwrap_or_else(|| rgb(0, 0, 0)),
+            border.width_px,
+        )
+    }
+
+    fn stroke_code_border(&self, rect: RECT, style: Option<&CodeStyle>) -> Result<(), String> {
+        if let Some(border) = style.and_then(|style| style.border.as_ref()) {
+            self.stroke_border(rect, border)?;
+        }
         Ok(())
     }
 
@@ -1164,6 +1199,84 @@ fn inset_rect(rect: RECT, value: i32) -> RECT {
         right: rect.right - value,
         bottom: rect.bottom - value,
     }
+}
+
+fn code_background(style: Option<&CodeStyle>) -> u32 {
+    style
+        .and_then(|style| style.background.as_deref())
+        .and_then(parse_color)
+        .unwrap_or_else(|| rgb(255, 255, 255))
+}
+
+fn content_rect_after_border(rect: RECT, style: Option<&CodeStyle>) -> RECT {
+    let inset = style
+        .and_then(|style| style.border.as_ref())
+        .map(|border| border.width_px as i32)
+        .unwrap_or(0)
+        .max(0);
+    if inset == 0 {
+        return rect;
+    }
+    inset_rect(rect, inset)
+}
+
+fn rich_text_to_plain_text(input: &str) -> String {
+    let chars: Vec<char> = input.chars().collect();
+    let mut output = String::new();
+    let mut index = 0_usize;
+
+    while index < chars.len() {
+        if chars[index] == '\\' {
+            if let Some(next) = chars.get(index + 1) {
+                output.push(*next);
+                index += 2;
+            } else {
+                output.push('\\');
+                index += 1;
+            }
+            continue;
+        }
+
+        let markers = ["++", "~~", "^", "~"];
+        if let Some((marker, end)) = markers.iter().find_map(|marker| {
+            starts_with_marker(&chars, index, marker)
+                .then(|| find_closing_marker(&chars, index + marker.chars().count(), marker))
+                .flatten()
+                .map(|end| (*marker, end))
+        }) {
+            let marker_len = marker.chars().count();
+            output.extend(chars[index + marker_len..end].iter());
+            index = end + marker_len;
+            continue;
+        }
+
+        output.push(chars[index]);
+        index += 1;
+    }
+
+    output
+}
+
+fn starts_with_marker(chars: &[char], index: usize, marker: &str) -> bool {
+    let marker_chars: Vec<char> = marker.chars().collect();
+    chars
+        .get(index..index + marker_chars.len())
+        .is_some_and(|slice| slice == marker_chars.as_slice())
+}
+
+fn find_closing_marker(chars: &[char], start: usize, marker: &str) -> Option<usize> {
+    let mut index = start;
+    while index < chars.len() {
+        if chars[index] == '\\' {
+            index += 2;
+            continue;
+        }
+        if starts_with_marker(chars, index, marker) {
+            return Some(index);
+        }
+        index += 1;
+    }
+    None
 }
 
 fn parse_color(value: &str) -> Option<u32> {

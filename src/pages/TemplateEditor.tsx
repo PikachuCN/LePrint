@@ -520,7 +520,7 @@ export function TemplateEditor() {
     if (!selectedComponent) {
       return;
     }
-    updateComponent(selectedComponent.id, (component) => setNestedValue(component, path, normalizeEmpty(value)));
+    updateComponent(selectedComponent.id, (component) => setNestedValue(component, path, normalizeEmpty(value), component));
   }
 
   function startDrag(component: EditorComponent, event: React.PointerEvent<HTMLElement>) {
@@ -988,6 +988,10 @@ function ComponentSpecificFields({ component, updateField }: ComponentSpecificFi
 
 function TextFields({ component, updateField }: ComponentSpecificFieldsProps) {
   const style = component.style ?? {};
+  const insertRichTextMarker = (marker: '++' | '~~' | '^' | '~') => {
+    const text = textInput(component.text);
+    updateField('text', `${text}${marker}文字${marker}`);
+  };
   return (
     <>
       <FieldLabel label="固定文本">
@@ -998,10 +1002,16 @@ function TextFields({ component, updateField }: ComponentSpecificFieldsProps) {
           onChange={(value) => updateField('text', value)}
         />
       </FieldLabel>
+      <Space wrap>
+        <Button size="mini" onClick={() => insertRichTextMarker('++')}>下划线</Button>
+        <Button size="mini" onClick={() => insertRichTextMarker('~~')}>删除线</Button>
+        <Button size="mini" onClick={() => insertRichTextMarker('^')}>上标</Button>
+        <Button size="mini" onClick={() => insertRichTextMarker('~')}>下标</Button>
+      </Space>
       <FieldLabel label="绑定字段">
         <Input value={textInput(component.binding)} placeholder="assetCode" onChange={(value) => updateField('binding', value)} />
       </FieldLabel>
-      <Paragraph type="secondary">固定文本支持变量，例如：使用人:{'{{assetName}}'}。如果填写绑定字段，将优先使用绑定字段的值。</Paragraph>
+      <Paragraph type="secondary">固定文本支持变量和行内标记，例如：使用人:++{'{{assetName}}'}++。如果填写绑定字段，将优先使用绑定字段的纯文本值。</Paragraph>
       <Grid.Row gutter={[8, 8]}>
         <Grid.Col span={12}>
           <FieldLabel label="字号 pt">
@@ -1069,6 +1079,7 @@ function TextFields({ component, updateField }: ComponentSpecificFieldsProps) {
 }
 
 function QrCodeFields({ component, updateField }: ComponentSpecificFieldsProps) {
+  const style = component.style ?? {};
   return (
     <>
       <FieldLabel label="固定值">
@@ -1091,11 +1102,14 @@ function QrCodeFields({ component, updateField }: ComponentSpecificFieldsProps) 
           <Select.Option value="H">H</Select.Option>
         </Select>
       </FieldLabel>
+      <ColorField label="背景色" value={stringOr(style.background, defaultBackground)} onChange={(value) => updateField('style.background', value)} />
+      <BorderFields basePath="style.border" border={recordOr(style.border)} updateField={updateField} />
     </>
   );
 }
 
 function BarcodeFields({ component, updateField }: ComponentSpecificFieldsProps) {
+  const style = component.style ?? {};
   return (
     <>
       <FieldLabel label="固定值">
@@ -1121,6 +1135,8 @@ function BarcodeFields({ component, updateField }: ComponentSpecificFieldsProps)
       <Checkbox checked={booleanValue(component.raw.showText)} onChange={(checked) => updateField('showText', checked)}>
         显示文本
       </Checkbox>
+      <ColorField label="背景色" value={stringOr(style.background, defaultBackground)} onChange={(value) => updateField('style.background', value)} />
+      <BorderFields basePath="style.border" border={recordOr(style.border)} updateField={updateField} />
     </>
   );
 }
@@ -1292,17 +1308,24 @@ interface BorderFieldsProps {
 }
 
 function BorderFields({ basePath, border, updateField }: BorderFieldsProps) {
+  const updateBorderField = (field: 'widthPx' | 'style' | 'color', value: unknown) => {
+    const next = normalizeBorder({
+      ...border,
+      [field]: value,
+    });
+    updateField(basePath, next);
+  };
   return (
     <>
       <Grid.Row gutter={[8, 8]}>
         <Grid.Col span={12}>
           <FieldLabel label="边框宽度">
-            <InputNumber value={numberOr(border.widthPx, 0)} min={0} max={12} onChange={(value) => updateField(`${basePath}.widthPx`, value)} />
+            <InputNumber value={numberOr(border.widthPx, 0)} min={0} max={12} onChange={(value) => updateBorderField('widthPx', value)} />
           </FieldLabel>
         </Grid.Col>
         <Grid.Col span={12}>
           <FieldLabel label="边框样式">
-            <Select value={stringOr(border.style, 'solid')} onChange={(value) => updateField(`${basePath}.style`, value)}>
+            <Select value={stringOr(border.style, 'solid')} onChange={(value) => updateBorderField('style', value)}>
               <Select.Option value="solid">实线</Select.Option>
               <Select.Option value="dashed">虚线</Select.Option>
               <Select.Option value="dotted">点线</Select.Option>
@@ -1310,7 +1333,7 @@ function BorderFields({ basePath, border, updateField }: BorderFieldsProps) {
           </FieldLabel>
         </Grid.Col>
       </Grid.Row>
-      <ColorField label="边框颜色" value={stringOr(border.color, defaultColor)} onChange={(value) => updateField(`${basePath}.color`, value)} />
+      <ColorField label="边框颜色" value={stringOr(border.color, defaultColor)} onChange={(value) => updateBorderField('color', value)} />
     </>
   );
 }
@@ -1378,6 +1401,7 @@ function renderCanvasComponent(
   return (
     <span
       className="editor-component-label"
+      dangerouslySetInnerHTML={component.binding ? undefined : { __html: richTextToHtml(value) }}
       style={{
         justifyContent: flexAlign(stringOr(style.align, 'left')),
         alignItems: flexVerticalAlign(stringOr(style.verticalAlign, 'top')),
@@ -1389,7 +1413,7 @@ function renderCanvasComponent(
         textAlign: stringOr(style.align, 'left') as CSSProperties['textAlign'],
       }}
     >
-      {value}
+      {component.binding ? value : null}
     </span>
   );
 }
@@ -1459,6 +1483,71 @@ function interpolateTemplateText(template: string, data: Record<string, unknown>
   return template.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_, binding: string) =>
     valueToText(resolveBinding(data, binding.trim())),
   );
+}
+
+function richTextToHtml(input: string) {
+  let output = '';
+  let index = 0;
+  const markers: Array<[string, string, string]> = [
+    ['++', '<u>', '</u>'],
+    ['~~', '<s>', '</s>'],
+    ['^', '<sup>', '</sup>'],
+    ['~', '<sub>', '</sub>'],
+  ];
+
+  while (index < input.length) {
+    if (input[index] === '\\') {
+      output += escapeHtml(input[index + 1] ?? '\\');
+      index += input[index + 1] ? 2 : 1;
+      continue;
+    }
+
+    const match = markers
+      .map(([marker, openTag, closeTag]) => ({
+        marker,
+        openTag,
+        closeTag,
+        end: findClosingMarker(input, marker, index + marker.length),
+      }))
+      .find(({ marker, end }) => input.startsWith(marker, index) && end >= 0);
+
+    if (match) {
+      output += match.openTag;
+      output += escapeHtml(input.slice(index + match.marker.length, match.end));
+      output += match.closeTag;
+      index = match.end + match.marker.length;
+      continue;
+    }
+
+    output += escapeHtml(input[index]);
+    index += 1;
+  }
+
+  return output;
+}
+
+function findClosingMarker(input: string, marker: string, start: number) {
+  let index = start;
+  while (index < input.length) {
+    if (input[index] === '\\') {
+      index += 2;
+      continue;
+    }
+    if (input.startsWith(marker, index)) {
+      return index;
+    }
+    index += 1;
+  }
+  return -1;
+}
+
+function escapeHtml(input: string) {
+  return input
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function flexAlign(align: string) {
@@ -1585,6 +1674,10 @@ function createComponent(type: ComponentType, template: LabelTemplate): Record<s
       value: '',
       binding: 'assetCode',
       errorCorrection: 'M',
+      style: {
+        background: defaultBackground,
+        border: normalizeBorder({}),
+      },
     };
   }
   if (type === 'barcode') {
@@ -1596,6 +1689,10 @@ function createComponent(type: ComponentType, template: LabelTemplate): Record<s
       binding: 'assetCode',
       format: 'CODE128',
       showText: true,
+      style: {
+        background: defaultBackground,
+        border: normalizeBorder({}),
+      },
     };
   }
   return {
@@ -1636,7 +1733,12 @@ function layerTargetIndex(direction: 'up' | 'down' | 'top' | 'bottom', index: nu
   return Math.max(index - 1, 0);
 }
 
-function setNestedValue(target: Record<string, unknown>, path: string, value: unknown): Record<string, unknown> {
+function setNestedValue(
+  target: Record<string, unknown>,
+  path: string,
+  value: unknown,
+  root: Record<string, unknown> = target,
+): Record<string, unknown> {
   const parts = path.split('.');
   const next = cloneRecord(target);
   let cursor: Record<string, unknown> = next;
@@ -1647,8 +1749,13 @@ function setNestedValue(target: Record<string, unknown>, path: string, value: un
   const last = parts[parts.length - 1];
   if (value === undefined || value === '') {
     delete cursor[last];
+  } else if (path.endsWith('.border') || path === 'style.border') {
+    cursor[last] = normalizeBorder(value);
   } else {
     cursor[last] = value;
+  }
+  if (path.startsWith('style.border.')) {
+    ensureBorderAtPath(next, path, root);
   }
   return next;
 }
@@ -1670,6 +1777,33 @@ function recordOr(value: unknown): Record<string, unknown> {
 
 function normalizeEmpty(value: unknown) {
   return typeof value === 'string' && value.trim() === '' ? undefined : value;
+}
+
+function normalizeBorder(value: unknown): Record<string, unknown> {
+  const border = recordOr(value);
+  return {
+    widthPx: numberOr(border.widthPx, 0),
+    color: stringOr(border.color, defaultColor),
+    style: stringOr(border.style, 'solid'),
+  };
+}
+
+function ensureBorderAtPath(
+  target: Record<string, unknown>,
+  path: string,
+  originalRoot: Record<string, unknown>,
+) {
+  const borderPath = path.split('.').slice(0, -1);
+  let cursor: Record<string, unknown> = target;
+  let originalCursor: Record<string, unknown> = originalRoot;
+  for (const part of borderPath) {
+    cursor[part] = recordOr(cursor[part]);
+    cursor = cursor[part] as Record<string, unknown>;
+    originalCursor = recordOr(originalCursor[part]);
+  }
+  cursor.widthPx = numberOr(cursor.widthPx, numberOr(originalCursor.widthPx, 0));
+  cursor.color = stringOr(cursor.color, stringOr(originalCursor.color, defaultColor));
+  cursor.style = stringOr(cursor.style, stringOr(originalCursor.style, 'solid'));
 }
 
 function numberValue(value: unknown) {
