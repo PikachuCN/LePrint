@@ -9,6 +9,7 @@ import {
   InputNumber,
   List,
   Message,
+  Modal,
   Select,
   Space,
   Spin,
@@ -21,6 +22,7 @@ import {
   IconArrowUp,
   IconCopy,
   IconDelete,
+  IconEdit,
   IconEye,
   IconLock,
   IconPlus,
@@ -83,6 +85,8 @@ export function TemplateEditor() {
   const [previewUrl, setPreviewUrl] = useState('');
   const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [loadingPreview, setLoadingPreview] = useState(false);
+  const [previewModalVisible, setPreviewModalVisible] = useState(false);
+  const [testDataModalVisible, setTestDataModalVisible] = useState(false);
   const [savingLayout, setSavingLayout] = useState(false);
   const [printingTest, setPrintingTest] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -288,6 +292,7 @@ export function TemplateEditor() {
         },
       });
       setPreviewUrl(response.dataUrl);
+      setPreviewModalVisible(true);
     } catch (error) {
       Message.error(error instanceof Error ? error.message : '生成预览失败');
     } finally {
@@ -648,45 +653,38 @@ export function TemplateEditor() {
             ) : (
               <>
                 <Paragraph type="secondary">拖动画布组件默认按 1mm 吸附，按住 Shift 按 5mm 吸附。</Paragraph>
-                <List
-                  size="small"
-                  bordered={false}
-                  dataSource={components}
-                  noDataElement={<Empty description="暂无组件" />}
-                  render={(component) => (
-                    <List.Item
-                      key={component.id}
-                      className={component.id === selectedComponentId ? 'editor-component-active' : ''}
-                      onClick={() => setSelectedComponentId(component.id)}
-                    >
-                      <Space direction="vertical" size={2} className="page-stack">
-                        <Space>
-                          <Tag color={componentColor(component.type)}>
-                            {component.index + 1}. {componentTypeName(component.type)}
-                          </Tag>
-                          {component.locked ? <Tag color="orangered">锁定</Tag> : null}
+                <div className="editor-component-list-scroll">
+                  <List
+                    size="small"
+                    bordered={false}
+                    dataSource={components}
+                    noDataElement={<Empty description="暂无组件" />}
+                    render={(component) => (
+                      <List.Item
+                        key={component.id}
+                        className={component.id === selectedComponentId ? 'editor-component-active' : ''}
+                        onClick={() => setSelectedComponentId(component.id)}
+                      >
+                        <Space direction="vertical" size={2} className="page-stack">
+                          <Space>
+                            <Tag color={componentColor(component.type)}>
+                              {component.index + 1}. {componentTypeName(component.type)}
+                            </Tag>
+                            {component.locked ? <Tag color="orangered">锁定</Tag> : null}
+                          </Space>
+                          <Text className="editor-list-title">{component.id}</Text>
+                          <Text type="secondary" className="editor-list-summary">
+                            {componentSummary(component)}
+                          </Text>
                         </Space>
-                        <Text className="editor-list-title">{component.id}</Text>
-                        <Text type="secondary" className="editor-list-summary">
-                          {componentSummary(component)}
-                        </Text>
-                      </Space>
-                    </List.Item>
-                  )}
-                />
+                      </List.Item>
+                    )}
+                  />
+                </div>
               </>
             )}
           </Space>
         </Card>
-        {previewUrl ? (
-          <Card title="预览 PNG" className="editor-panel">
-            <Space wrap style={{ marginBottom: 12 }}>
-              <Tag color="blue">预览纸张 {paperLabel(previewPaper)}</Tag>
-              <Tag color="green">DPI {activeTemplate?.size.dpi ?? '-'}</Tag>
-            </Space>
-            <img className="editor-preview-image" src={previewUrl} alt="模板预览" />
-          </Card>
-        ) : null}
       </Grid.Col>
       <Grid.Col xs={24} lg={12}>
         <Card title={isHtmlTemplate ? 'HTML 模板' : '标签画布'} className="editor-panel">
@@ -723,6 +721,9 @@ export function TemplateEditor() {
               <Space wrap>
                 <Button icon={<IconEye />} loading={loadingPreview} onClick={loadPreview}>
                   预览
+                </Button>
+                <Button icon={<IconEdit />} onClick={() => setTestDataModalVisible(true)}>
+                  测试数据
                 </Button>
                 <Button icon={<IconPrinter />} loading={printingTest} onClick={printTestLabel}>
                   测试打印
@@ -843,31 +844,59 @@ export function TemplateEditor() {
             </Tabs.TabPane>
           </Tabs>
         </Card>
-        <Card title="测试数据" className="editor-panel">
-          <Paragraph type="secondary">支持单个 JSON 对象或对象数组；预览使用第一条数据，测试打印会按数组批量提交。</Paragraph>
-          <Space direction="vertical" className="page-stack" style={{ marginBottom: 12 }}>
-            <Select
-              value={printerName || undefined}
-              placeholder="选择打印机"
-              loading={loadingPrinters}
-              onChange={(value) => setPrinterName(String(value))}
-            >
-              {printers.map((printer) => (
-                <Select.Option key={printer.name} value={printer.name}>
-                  {printer.name}{printer.isDefault ? '（默认）' : ''}
-                </Select.Option>
-              ))}
-            </Select>
+      </Grid.Col>
+      <Modal
+        title="预览 PNG"
+        visible={previewModalVisible}
+        footer={null}
+        className="editor-preview-modal"
+        onCancel={() => setPreviewModalVisible(false)}
+      >
+        <Space wrap style={{ marginBottom: 12 }}>
+          <Tag color="blue">预览纸张 {paperLabel(previewPaper)}</Tag>
+          <Tag color="green">DPI {activeTemplate?.size.dpi ?? '-'}</Tag>
+        </Space>
+        {previewUrl ? (
+          <div className="editor-preview-modal-body">
+            <img className="editor-preview-image" src={previewUrl} alt="模板预览" />
+          </div>
+        ) : (
+          <Empty description="请先生成预览" />
+        )}
+      </Modal>
+      <Modal
+        title="测试数据"
+        visible={testDataModalVisible}
+        footer={null}
+        className="editor-test-data-modal"
+        onCancel={() => setTestDataModalVisible(false)}
+      >
+        <Paragraph type="secondary">支持单个 JSON 对象或对象数组；预览使用第一条数据，测试打印会按数组批量提交。</Paragraph>
+        <Space direction="vertical" className="page-stack" style={{ marginBottom: 12 }}>
+          <Select
+            value={printerName || undefined}
+            placeholder="选择打印机"
+            loading={loadingPrinters}
+            onChange={(value) => setPrinterName(String(value))}
+          >
+            {printers.map((printer) => (
+              <Select.Option key={printer.name} value={printer.name}>
+                {printer.name}{printer.isDefault ? '（默认）' : ''}
+              </Select.Option>
+            ))}
+          </Select>
+          <Space wrap>
             <Tag color="blue">提交纸张：{paperLabel(printPaper)}</Tag>
             <Tag color={testDataStatus.ok ? 'green' : 'red'}>{testDataStatus.text}</Tag>
           </Space>
-          <Input.TextArea
-            value={testData}
-            autoSize={{ minRows: 8, maxRows: 14 }}
-            onChange={setTestData}
-          />
-        </Card>
-      </Grid.Col>
+        </Space>
+        <Input.TextArea
+          value={testData}
+          className="editor-test-data-textarea"
+          autoSize={{ minRows: 14, maxRows: 24 }}
+          onChange={setTestData}
+        />
+      </Modal>
     </Grid.Row>
   );
 }

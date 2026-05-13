@@ -123,6 +123,12 @@ body {
   background: #f2f6ff;
 }
 
+.editor-component-list-scroll {
+  max-height: min(46vh, 460px);
+  overflow: auto;
+  padding-right: 2px;
+}
+
 .editor-list-title {
   max-width: 100%;
   overflow: hidden;
@@ -325,9 +331,35 @@ body {
 }
 
 .editor-preview-image {
+  display: block;
   max-width: 100%;
+  max-height: min(72vh, 680px);
+  object-fit: contain;
   border: 1px solid #e5e6eb;
   background: #ffffff;
+}
+
+.editor-preview-modal.arco-modal,
+.editor-test-data-modal.arco-modal,
+.editor-preview-modal .arco-modal,
+.editor-test-data-modal .arco-modal {
+  max-width: calc(100vw - 48px);
+}
+
+.editor-preview-modal-body {
+  display: flex;
+  max-height: min(72vh, 680px);
+  overflow: auto;
+  justify-content: center;
+  padding: 8px;
+  background: #f7f8fa;
+}
+
+.editor-test-data-textarea textarea {
+  font-family:
+    "JetBrains Mono",
+    Consolas,
+    monospace;
 }
 
 .settings-form {
