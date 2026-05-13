@@ -126,6 +126,8 @@ export function TemplateEditor() {
   );
   const selectedComponent = components.find((component) => component.id === selectedComponentId);
   const previewPaper = fallbackPaper;
+  const isHtmlTemplate = activeTemplate?.mode === 'html';
+  const testDataStatus = useMemo(() => summarizeTestData(testData), [testData]);
   const canvasMetrics = useMemo(() => {
     if (!activeTemplate) {
       return null;
@@ -260,9 +262,9 @@ export function TemplateEditor() {
 
     let data: Record<string, unknown>;
     try {
-      data = JSON.parse(testData) as Record<string, unknown>;
-    } catch {
-      Message.error('测试数据必须是合法 JSON 对象');
+      data = parseTestDataItems(testData)[0];
+    } catch (error) {
+      Message.error(error instanceof Error ? error.message : '测试数据必须是合法 JSON 对象或对象数组');
       return;
     }
 
@@ -301,11 +303,11 @@ export function TemplateEditor() {
       return;
     }
 
-    let data: Record<string, unknown>;
+    let items: Array<Record<string, unknown>>;
     try {
-      data = JSON.parse(testData) as Record<string, unknown>;
-    } catch {
-      Message.error('测试数据必须是合法 JSON 对象');
+      items = parseTestDataItems(testData);
+    } catch (error) {
+      Message.error(error instanceof Error ? error.message : '测试数据必须是合法 JSON 对象或对象数组');
       return;
     }
 
@@ -319,7 +321,7 @@ export function TemplateEditor() {
         printerName,
         templateId: activeTemplate.id,
         copies: 1,
-        data: [data],
+        data: items,
         options: {
           debugGrid: false,
           dpi: activeTemplate.size.dpi,
@@ -332,7 +334,7 @@ export function TemplateEditor() {
           mirrorY: activeTemplate.layout.mirrorY,
         },
       });
-      Message.success(`测试打印任务已提交：${job.jobId}`);
+      Message.success(`测试打印任务已提交：${job.jobId}，共 ${job.totalItems} 条数据`);
     } catch (error) {
       Message.error(error instanceof Error ? error.message : '提交测试打印失败');
     } finally {
@@ -367,6 +369,10 @@ export function TemplateEditor() {
   function addComponent(type: ComponentType) {
     if (!activeTemplate) {
       Message.warning('请先选择模板');
+      return;
+    }
+    if (activeTemplate.mode === 'html') {
+      Message.warning('HTML 模板请直接编辑 HTML 内容');
       return;
     }
     const component = createComponent(type, activeTemplate);
@@ -619,49 +625,55 @@ export function TemplateEditor() {
               ))}
             </Select>
             <Space wrap>
-              <Button icon={<IconPlus />} onClick={() => addComponent('text')}>
+              <Button icon={<IconPlus />} disabled={isHtmlTemplate} onClick={() => addComponent('text')}>
                 文本
               </Button>
-              <Button icon={<IconPlus />} onClick={() => addComponent('qrcode')}>
+              <Button icon={<IconPlus />} disabled={isHtmlTemplate} onClick={() => addComponent('qrcode')}>
                 二维码
               </Button>
-              <Button icon={<IconPlus />} onClick={() => addComponent('barcode')}>
+              <Button icon={<IconPlus />} disabled={isHtmlTemplate} onClick={() => addComponent('barcode')}>
                 条形码
               </Button>
-              <Button icon={<IconPlus />} onClick={() => addComponent('rect')}>
+              <Button icon={<IconPlus />} disabled={isHtmlTemplate} onClick={() => addComponent('rect')}>
                 矩形
               </Button>
             </Space>
             <Button icon={<IconRobot />} loading={generating} onClick={generateAssetTemplate}>
               AI 生成固定资产模板
             </Button>
-            <Paragraph type="secondary">拖动画布组件默认按 1mm 吸附，按住 Shift 按 5mm 吸附。</Paragraph>
-            <List
-              size="small"
-              bordered={false}
-              dataSource={components}
-              noDataElement={<Empty description="暂无组件" />}
-              render={(component) => (
-                <List.Item
-                  key={component.id}
-                  className={component.id === selectedComponentId ? 'editor-component-active' : ''}
-                  onClick={() => setSelectedComponentId(component.id)}
-                >
-                  <Space direction="vertical" size={2} className="page-stack">
-                    <Space>
-                      <Tag color={componentColor(component.type)}>
-                        {component.index + 1}. {componentTypeName(component.type)}
-                      </Tag>
-                      {component.locked ? <Tag color="orangered">锁定</Tag> : null}
-                    </Space>
-                    <Text className="editor-list-title">{component.id}</Text>
-                    <Text type="secondary" className="editor-list-summary">
-                      {componentSummary(component)}
-                    </Text>
-                  </Space>
-                </List.Item>
-              )}
-            />
+            {isHtmlTemplate ? (
+              <Paragraph type="secondary">当前模板为 HTML 模式，左侧组件列表不参与渲染，请在属性面板中编辑 HTML 和 CSS。</Paragraph>
+            ) : (
+              <>
+                <Paragraph type="secondary">拖动画布组件默认按 1mm 吸附，按住 Shift 按 5mm 吸附。</Paragraph>
+                <List
+                  size="small"
+                  bordered={false}
+                  dataSource={components}
+                  noDataElement={<Empty description="暂无组件" />}
+                  render={(component) => (
+                    <List.Item
+                      key={component.id}
+                      className={component.id === selectedComponentId ? 'editor-component-active' : ''}
+                      onClick={() => setSelectedComponentId(component.id)}
+                    >
+                      <Space direction="vertical" size={2} className="page-stack">
+                        <Space>
+                          <Tag color={componentColor(component.type)}>
+                            {component.index + 1}. {componentTypeName(component.type)}
+                          </Tag>
+                          {component.locked ? <Tag color="orangered">锁定</Tag> : null}
+                        </Space>
+                        <Text className="editor-list-title">{component.id}</Text>
+                        <Text type="secondary" className="editor-list-summary">
+                          {componentSummary(component)}
+                        </Text>
+                      </Space>
+                    </List.Item>
+                  )}
+                />
+              </>
+            )}
           </Space>
         </Card>
         {previewUrl ? (
@@ -675,10 +687,11 @@ export function TemplateEditor() {
         ) : null}
       </Grid.Col>
       <Grid.Col xs={24} lg={12}>
-        <Card title="标签画布" className="editor-panel">
+        <Card title={isHtmlTemplate ? 'HTML 模板' : '标签画布'} className="editor-panel">
           <Space direction="vertical" size={12} className="page-stack">
             <Space direction="vertical" size={8} className="editor-card-actions">
-              <Space wrap>
+              {!isHtmlTemplate ? (
+                <Space wrap>
                 <Button icon={<IconCopy />} disabled={!selectedComponent} onClick={copySelectedComponent}>
                   复制
                 </Button>
@@ -704,6 +717,7 @@ export function TemplateEditor() {
                   置底
                 </Button>
               </Space>
+              ) : null}
               <Space wrap>
                 <Button icon={<IconEye />} loading={loadingPreview} onClick={loadPreview}>
                   预览
@@ -722,7 +736,12 @@ export function TemplateEditor() {
               <Tag color="orange">测试打印纸张 {paperLabel(printPaper)}</Tag>
             </Space>
             <Spin loading={loadingTemplates}>
-              {activeTemplate && canvasMetrics ? (
+              {activeTemplate && isHtmlTemplate ? (
+                <HtmlTemplateEditor
+                  template={activeTemplate}
+                  updateField={updateTemplateField}
+                />
+              ) : activeTemplate && canvasMetrics ? (
                 <div className="editor-canvas-wrap" ref={canvasWrapRef}>
                   <div
                     className="editor-label-canvas"
@@ -781,7 +800,9 @@ export function TemplateEditor() {
         <Card title="属性面板" className="editor-panel">
           <Tabs defaultActiveTab="component">
             <Tabs.TabPane key="component" title="组件">
-              {selectedComponent && activeTemplate ? (
+              {isHtmlTemplate ? (
+                <Empty description="HTML 模板没有结构化组件，请编辑 HTML 标签页" />
+              ) : selectedComponent && activeTemplate ? (
                 <Space direction="vertical" className="page-stack">
                   <Descriptions
                     size="small"
@@ -811,10 +832,17 @@ export function TemplateEditor() {
                 <Empty description="请选择模板" />
               )}
             </Tabs.TabPane>
+            <Tabs.TabPane key="html" title="HTML">
+              {activeTemplate?.mode === 'html' ? (
+                <HtmlTemplateFields template={activeTemplate} updateField={updateTemplateField} />
+              ) : (
+                <Empty description="当前模板不是 HTML 模式" />
+              )}
+            </Tabs.TabPane>
           </Tabs>
         </Card>
         <Card title="测试数据" className="editor-panel">
-          <Paragraph type="secondary">预览按模板原始尺寸；测试打印会按整体旋转后的标签外接尺寸提交纸张参数。</Paragraph>
+          <Paragraph type="secondary">支持单个 JSON 对象或对象数组；预览使用第一条数据，测试打印会按数组批量提交。</Paragraph>
           <Space direction="vertical" className="page-stack" style={{ marginBottom: 12 }}>
             <Select
               value={printerName || undefined}
@@ -829,6 +857,7 @@ export function TemplateEditor() {
               ))}
             </Select>
             <Tag color="blue">提交纸张：{paperLabel(printPaper)}</Tag>
+            <Tag color={testDataStatus.ok ? 'green' : 'red'}>{testDataStatus.text}</Tag>
           </Space>
           <Input.TextArea
             value={testData}
@@ -1098,6 +1127,12 @@ function TemplateFields({ template, updateField }: TemplateFieldsProps) {
       <FieldLabel label="模板名称">
         <Input value={template.name} onChange={(value) => updateField('name', value)} />
       </FieldLabel>
+      <FieldLabel label="模板模式">
+        <Select value={template.mode} disabled>
+          <Select.Option value="structured">结构化组件模板</Select.Option>
+          <Select.Option value="html">HTML 模板</Select.Option>
+        </Select>
+      </FieldLabel>
       <Grid.Row gutter={[8, 8]}>
         <Grid.Col span={12}>
           <FieldLabel label="宽度 mm">
@@ -1133,6 +1168,64 @@ function TemplateFields({ template, updateField }: TemplateFieldsProps) {
           垂直镜像
         </Checkbox>
       </Space>
+    </Space>
+  );
+}
+
+interface HtmlTemplateEditorProps {
+  template: LabelTemplate;
+  updateField: (path: string, value: unknown) => void;
+}
+
+function HtmlTemplateEditor({ template, updateField }: HtmlTemplateEditorProps) {
+  return (
+    <Space direction="vertical" className="page-stack">
+      <Paragraph type="secondary">
+        HTML 模板会按标签尺寸渲染到同一张纸张画布；可以使用变量语法，例如 {'{{assetCode}}'}、{'{{receiver.name}}'}。
+      </Paragraph>
+      <Grid.Row gutter={[12, 12]}>
+        <Grid.Col xs={24} xl={14}>
+          <FieldLabel label="HTML 内容">
+            <Input.TextArea
+              value={template.html?.content ?? ''}
+              autoSize={{ minRows: 18, maxRows: 28 }}
+              placeholder="<div class=&quot;label&quot;>{{assetCode}}</div>"
+              onChange={(value) => updateField('html.content', value)}
+            />
+          </FieldLabel>
+        </Grid.Col>
+        <Grid.Col xs={24} xl={10}>
+          <FieldLabel label="CSS 样式">
+            <Input.TextArea
+              value={template.html?.css ?? ''}
+              autoSize={{ minRows: 18, maxRows: 28 }}
+              placeholder=".label{width:100%;height:100%;}"
+              onChange={(value) => updateField('html.css', value)}
+            />
+          </FieldLabel>
+        </Grid.Col>
+      </Grid.Row>
+    </Space>
+  );
+}
+
+function HtmlTemplateFields({ template, updateField }: HtmlTemplateEditorProps) {
+  return (
+    <Space direction="vertical" className="page-stack">
+      <FieldLabel label="HTML 内容">
+        <Input.TextArea
+          value={template.html?.content ?? ''}
+          autoSize={{ minRows: 8, maxRows: 16 }}
+          onChange={(value) => updateField('html.content', value)}
+        />
+      </FieldLabel>
+      <FieldLabel label="CSS 样式">
+        <Input.TextArea
+          value={template.html?.css ?? ''}
+          autoSize={{ minRows: 8, maxRows: 16 }}
+          onChange={(value) => updateField('html.css', value)}
+        />
+      </FieldLabel>
     </Space>
   );
 }
@@ -1463,6 +1556,42 @@ function textValue(value: unknown) {
 
 function textInput(value: unknown) {
   return typeof value === 'string' ? value : '';
+}
+
+function parseTestDataItems(value: string): Array<Record<string, unknown>> {
+  const parsed = JSON.parse(value) as unknown;
+  if (Array.isArray(parsed)) {
+    if (parsed.length === 0) {
+      throw new Error('测试数据数组不能为空');
+    }
+    if (!parsed.every(isPlainRecord)) {
+      throw new Error('测试数据数组的每一项都必须是 JSON 对象');
+    }
+    return parsed;
+  }
+  if (isPlainRecord(parsed)) {
+    return [parsed];
+  }
+  throw new Error('测试数据必须是 JSON 对象或对象数组');
+}
+
+function summarizeTestData(value: string) {
+  try {
+    const items = parseTestDataItems(value);
+    return {
+      ok: true,
+      text: items.length === 1 ? '单条数据' : `批量数据 ${items.length} 条`,
+    };
+  } catch {
+    return {
+      ok: false,
+      text: '测试数据格式有误',
+    };
+  }
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function isHexColor(value: string) {

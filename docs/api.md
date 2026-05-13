@@ -702,7 +702,7 @@ Content-Type: application/json
 
 ## POST /print/jobs
 
-创建打印任务。当前版本会先写入内存任务队列并立即返回 `queued`，后台执行渲染、BitmapOps 和 Windows GDI 打印；进度会通过 WebSocket 推送并写入历史记录。
+创建打印任务。当前版本会先写入内存任务队列并立即返回 `queued`，后台执行渲染、BitmapOps 和 Windows GDI 打印；进度会通过 WebSocket 推送并写入历史记录。`data` 是数组，传入多条对象时会按顺序批量渲染和打印。
 
 请求示例：
 
@@ -738,16 +738,50 @@ Content-Type: application/json
 }
 ```
 
+直接传 HTML 的请求示例：
+
+```json
+{
+  "printerName": "Microsoft Print to PDF",
+  "html": "<div class=\"label\"><div class=\"title\">{{title}}</div><div>{{receiver.name}}</div></div>",
+  "css": ".label{width:100%;height:100%;padding:4mm;font-family:\"Microsoft YaHei\"}.title{font-weight:700;font-size:14pt;}",
+  "copies": 1,
+  "data": [
+    {
+      "title": "快递面单",
+      "receiver": {
+        "name": "张三"
+      }
+    },
+    {
+      "title": "快递面单",
+      "receiver": {
+        "name": "李四"
+      }
+    }
+  ],
+  "options": {
+    "paper": {
+      "widthMm": 80,
+      "heightMm": 40
+    },
+    "dpi": 203
+  }
+}
+```
+
 响应示例：
 
 ```json
 {
   "jobId": "job_1788888888888",
   "status": "queued",
-  "totalItems": 1,
+  "totalItems": 2,
   "copies": 1
 }
 ```
+
+`templateId` 和 `html` 二选一。使用已保存的 HTML 模板时传 `templateId`；临时 HTML 打印可直接传 `html` 和可选 `css`。HTML 内容支持 `{{field}}` 和 `{{receiver.name}}` 变量语法，默认会阻止 `<script>` 和 `javascript:` 这类高风险内容。
 
 `options.paper` 是本次打印任务的目标纸张尺寸，不会改变模板尺寸。打印链路会先按模板自身 `size` 渲染标签图，再应用裁剪、旋转、镜像、缩放，最后贴放到最终纸张位图。显式传入 `options.paper` 时，校准缩放不会改变纸张宽高；若不传 `options.paper`，后端按旋转/缩放后的标签外接尺寸推导纸张。创建打印 DC 前会通过 `OpenPrinterW` 和 `DocumentPropertiesW` 读取驱动默认 `DEVMODE`，再设置自定义纸张宽高和方向，单位由毫米换算为 Windows 要求的 0.1mm，并交给驱动合并校验。GDI 绘制时会读取打印机 `LOGPIXELSX / LOGPIXELSY`，按最终纸张物理尺寸换算目标设备像素，并从驱动声明的可打印原点绘制，避免模板 DPI 和打印机 DPI 不一致导致压缩或拉伸。不同打印机驱动对自定义纸张支持差异很大，如果驱动拒绝该尺寸，任务可能返回 GDI 相关错误或仍按驱动默认纸张输出。
 

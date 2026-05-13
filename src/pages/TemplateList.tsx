@@ -39,6 +39,7 @@ const { Paragraph } = Typography;
 interface TemplateFormValue {
   id: string;
   name: string;
+  mode: LabelTemplate['mode'];
   widthMm: number;
   heightMm: number;
   dpi: 203 | 300 | 600;
@@ -173,6 +174,7 @@ export function TemplateList() {
     form.setFieldsValue({
       id: `label-${Date.now()}`,
       name: '新标签模板',
+      mode: 'structured',
       widthMm: 50,
       heightMm: 30,
       dpi: 203,
@@ -321,6 +323,12 @@ export function TemplateList() {
           <Form.Item field="name" label="模板名称" rules={[{ required: true, message: '请输入模板名称' }]}>
             <Input placeholder="固定资产标签 50x30" />
           </Form.Item>
+          <Form.Item field="mode" label="模板模式" rules={[{ required: true, message: '请选择模板模式' }]}>
+            <Select>
+              <Select.Option value="structured">结构化组件模板</Select.Option>
+              <Select.Option value="html">HTML 模板</Select.Option>
+            </Select>
+          </Form.Item>
           <Grid.Row gutter={12}>
             <Grid.Col span={8}>
               <Form.Item field="widthMm" label="宽度 mm" rules={[{ required: true, message: '请输入宽度' }]}>
@@ -350,10 +358,11 @@ export function TemplateList() {
 
 function createBlankTemplate(value: TemplateFormValue): LabelTemplate {
   const now = new Date().toISOString();
+  const mode = value.mode ?? 'structured';
   return {
     id: value.id.trim(),
     name: value.name.trim(),
-    mode: 'structured',
+    mode,
     version: 1,
     size: {
       widthMm: Number(value.widthMm),
@@ -367,6 +376,12 @@ function createBlankTemplate(value: TemplateFormValue): LabelTemplate {
     },
     params: [],
     components: [],
+    html: mode === 'html'
+      ? {
+          content: '<div class="label">\n  <div class="title">{{title}}</div>\n  <div class="line">{{description}}</div>\n</div>',
+          css: '.label{width:100%;height:100%;padding:4mm;font-family:"Microsoft YaHei",Arial,sans-serif;}\n.title{font-size:14pt;font-weight:700;}\n.line{margin-top:2mm;font-size:9pt;}',
+        }
+      : undefined,
     createdAt: now,
     updatedAt: now,
   };

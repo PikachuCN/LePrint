@@ -235,7 +235,7 @@ fn pt_to_px(pt: f64, dpi: u32) -> u32 {
 }
 
 fn css_reset() -> &'static str {
-    "*{box-sizing:border-box;}html,body{margin:0;padding:0;background:#fff;}body{font-family:\"Microsoft YaHei\",Arial,sans-serif;color:#000;}img,svg{max-width:100%;max-height:100%;}"
+    "*{box-sizing:border-box;}html,body{width:100%;height:100%;margin:0;padding:0;background:#fff;}body{font-family:\"Microsoft YaHei\",Arial,sans-serif;color:#000;}img,svg{max-width:100%;max-height:100%;}"
 }
 
 fn qrcode_svg(value: &str, error_correction: Option<&str>) -> Result<String, String> {

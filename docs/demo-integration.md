@@ -64,6 +64,33 @@ client.onJobUpdated(job.jobId, (event) => {
 });
 ```
 
+`data` 可以传入多条对象，服务会按数组顺序批量打印。预览接口只接收单个对象；如果页面输入的是数组，建议取第一条做预览，再把完整数组交给打印接口。
+
+临时 HTML 标签也可以不保存模板，直接打印：
+
+```js
+await client.print({
+  printerName: printers.items[0].name,
+  html: '<div class="label">{{receiver.name}}<br>{{waybillNo}}</div>',
+  css: '.label{width:100%;height:100%;padding:4mm;font-size:12pt;}',
+  data: [
+    {
+      waybillNo: "YT1234567890",
+      receiver: {
+        name: "张三"
+      }
+    }
+  ],
+  options: {
+    paper: {
+      widthMm: 80,
+      heightMm: 40
+    },
+    dpi: 203
+  }
+});
+```
+
 ## 客户端未运行
 
 如果无法连接 `http://127.0.0.1:17888/api/v1/health`，请提示用户启动 `label-print-server.exe`。如果用户已注册 URL Scheme，可以提供：

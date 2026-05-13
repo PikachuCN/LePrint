@@ -185,6 +185,39 @@ px = mm / 25.4 * dpi
 
 ## 校验规则
 
+## HTML 模板
+
+`mode` 为 `html` 时，模板必须提供 `html.content`，`html.css` 可选。HTML 模板同样使用 `size.widthMm`、`size.heightMm` 和 `size.dpi` 决定渲染视口，推荐在样式里使用 `width:100%;height:100%;` 让内容填满标签画布。
+
+```json
+{
+  "id": "waybill-html-80x40",
+  "name": "HTML 快递单 80x40",
+  "mode": "html",
+  "version": 1,
+  "size": {
+    "widthMm": 80,
+    "heightMm": 40,
+    "dpi": 203
+  },
+  "layout": {
+    "rotation": 0,
+    "mirrorX": false,
+    "mirrorY": false
+  },
+  "params": [],
+  "components": [],
+  "html": {
+    "content": "<div class=\"label\"><div class=\"title\">{{receiver.name}}</div><div>{{waybillNo}}</div></div>",
+    "css": ".label{width:100%;height:100%;padding:4mm;font-family:\"Microsoft YaHei\"}.title{font-size:14pt;font-weight:700;}"
+  },
+  "createdAt": "2026-05-10T12:00:00+08:00",
+  "updatedAt": "2026-05-10T12:00:00+08:00"
+}
+```
+
+HTML 和 CSS 都支持 `{{field}}`、`{{receiver.name}}` 变量插值。服务端会移除 `<script>` 和 `javascript:` 这类高风险内容；第一版不允许依赖外部网络资源作为稳定打印内容。
+
 - 模板 `id` 和 `name` 不能为空。
 - 宽高必须大于 `0mm`。
 - DPI 仅允许 `203`、`300`、`600`。
