@@ -34,9 +34,8 @@ fn build_structured_html(
         ".label-page{{position:relative;overflow:hidden;background:#fff;width:{width_px}px;height:{height_px}px;}}",
     ));
     if debug_grid {
-        let one_mm_px = mm_to_px(1.0, template.size.dpi);
-        let five_mm_px = mm_to_px(5.0, template.size.dpi);
-        html.push_str(&format!(".label-page{{background-image:linear-gradient(to right,rgba(22,93,255,.18) 1px,transparent 1px),linear-gradient(to bottom,rgba(22,93,255,.18) 1px,transparent 1px),linear-gradient(to right,rgba(29,33,41,.24) 1px,transparent 1px),linear-gradient(to bottom,rgba(29,33,41,.24) 1px,transparent 1px);background-size:{one_mm_px}px {one_mm_px}px,{one_mm_px}px {one_mm_px}px,{five_mm_px}px {five_mm_px}px,{five_mm_px}px {five_mm_px}px;}}"));
+        let ten_mm_px = mm_to_px(10.0, template.size.dpi);
+        html.push_str(&format!(".label-page{{background-image:linear-gradient(to right,rgba(29,33,41,.24) 1px,transparent 1px),linear-gradient(to bottom,rgba(29,33,41,.24) 1px,transparent 1px);background-size:{ten_mm_px}px {ten_mm_px}px,{ten_mm_px}px {ten_mm_px}px;}}"));
     }
     html.push_str("</style></head><body>");
     html.push_str("<div class=\"label-page\">");
@@ -345,6 +344,6 @@ mod tests {
         assert!(html.contains("data-auto-fit=\"true\""));
         assert!(html.contains("width:400px;height:240px"));
         assert!(html.contains("left:16px;top:16px;width:256px;height:40px"));
-        assert!(html.contains("background-size:8px 8px,8px 8px,40px 40px,40px 40px"));
+        assert!(html.contains("background-size:80px 80px,80px 80px"));
     }
 }

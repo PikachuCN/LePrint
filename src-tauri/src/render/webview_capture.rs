@@ -507,22 +507,14 @@ impl GdiCanvas {
     }
 
     fn draw_debug_grid(&self, width_mm: f64, height_mm: f64) -> Result<(), String> {
-        let one_mm = mm_to_px(1.0, self.dpi).max(1) as i32;
-        let five_mm = mm_to_px(5.0, self.dpi).max(1) as i32;
-        let grid_color = rgb(220, 229, 255);
-        let major_color = rgb(178, 191, 230);
+        let ten_mm = mm_to_px(10.0, self.dpi).max(1) as i32;
+        let grid_color = rgb(178, 191, 230);
 
-        for x in (0..=mm_to_px(width_mm, self.dpi) as i32).step_by(one_mm as usize) {
+        for x in (0..=mm_to_px(width_mm, self.dpi) as i32).step_by(ten_mm as usize) {
             self.draw_line(x, 0, x, self.height_px as i32, grid_color, 1)?;
         }
-        for y in (0..=mm_to_px(height_mm, self.dpi) as i32).step_by(one_mm as usize) {
+        for y in (0..=mm_to_px(height_mm, self.dpi) as i32).step_by(ten_mm as usize) {
             self.draw_line(0, y, self.width_px as i32, y, grid_color, 1)?;
-        }
-        for x in (0..=mm_to_px(width_mm, self.dpi) as i32).step_by(five_mm as usize) {
-            self.draw_line(x, 0, x, self.height_px as i32, major_color, 1)?;
-        }
-        for y in (0..=mm_to_px(height_mm, self.dpi) as i32).step_by(five_mm as usize) {
-            self.draw_line(0, y, self.width_px as i32, y, major_color, 1)?;
         }
 
         Ok(())

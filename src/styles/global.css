@@ -173,39 +173,79 @@ body {
   position: absolute;
   box-sizing: border-box;
   display: flex;
-  align-items: center;
-  justify-content: center;
   min-width: 18px;
   min-height: 14px;
   padding: 0;
   overflow: hidden;
-  border: 1px solid #165dff;
-  background: rgba(22, 93, 255, 0.08);
-  color: #1d2129;
   cursor: pointer;
   user-select: none;
 }
 
 .editor-component:hover,
 .editor-component-selected {
-  border-color: #f53f3f;
-  background: rgba(245, 63, 63, 0.08);
+  outline: 2px solid #f53f3f;
+  outline-offset: 1px;
 }
 
 .editor-component-locked {
-  border-color: #86909c;
-  background: rgba(134, 144, 156, 0.12);
+  outline-color: #86909c;
   cursor: not-allowed;
 }
 
 .editor-component-label {
+  display: flex;
+  width: 100%;
+  height: 100%;
   max-width: 100%;
-  padding: 2px 4px;
+  padding: 1px 3px;
   overflow: hidden;
-  font-size: 11px;
-  line-height: 1.2;
+  text-overflow: ellipsis;
+}
+
+.editor-component-media {
+  position: relative;
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  overflow: hidden;
+  background: #ffffff;
+  color: #1d2129;
+  font-size: 10px;
+}
+
+.editor-component-media span {
+  position: relative;
+  z-index: 1;
+  max-width: 90%;
+  padding: 1px 3px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.82);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.editor-qr-grid {
+  position: absolute;
+  inset: 10%;
+  background:
+    linear-gradient(90deg, #000 45%, transparent 45% 55%, #000 55%),
+    linear-gradient(#000 45%, transparent 45% 55%, #000 55%),
+    repeating-linear-gradient(90deg, #000 0 7%, #fff 7% 14%),
+    repeating-linear-gradient(#000 0 7%, #fff 7% 14%);
+  background-blend-mode: normal, normal, multiply, multiply;
+}
+
+.editor-barcode-lines {
+  position: absolute;
+  inset: 14% 8% 24%;
+  background: repeating-linear-gradient(
+    90deg,
+    #000 0 3px,
+    #fff 3px 5px,
+    #000 5px 7px,
+    #fff 7px 11px
+  );
 }
 
 .editor-lock-badge {
@@ -356,26 +396,43 @@ body {
   place-items: center;
   border: 2px solid #1d2129;
   background:
-    linear-gradient(#dfe3eb 1px, transparent 1px),
-    linear-gradient(90deg, #dfe3eb 1px, transparent 1px),
     linear-gradient(#b7becb 1px, transparent 1px),
     linear-gradient(90deg, #b7becb 1px, transparent 1px),
     #ffffff;
   background-size:
-    var(--debug-grid-1mm) var(--debug-grid-1mm),
-    var(--debug-grid-1mm) var(--debug-grid-1mm),
-    var(--debug-grid-5mm) var(--debug-grid-5mm),
-    var(--debug-grid-5mm) var(--debug-grid-5mm);
+    var(--debug-grid-10mm) var(--debug-grid-10mm),
+    var(--debug-grid-10mm) var(--debug-grid-10mm);
   box-shadow: 0 6px 18px rgba(29, 33, 41, 0.08);
+}
+
+.debug-preview-frame {
+  position: relative;
+  display: inline-flex;
+  max-width: min(100%, 760px);
+  max-height: min(68vh, 620px);
+  overflow: hidden;
+  border: 1px solid #e5e6eb;
+  background: #ffffff;
 }
 
 .debug-canvas-image {
   display: block;
-  max-width: min(100%, 760px);
+  max-width: 100%;
+  max-height: min(68vh, 620px);
   height: auto;
-  border: 1px solid #e5e6eb;
   background: #ffffff;
   object-fit: contain;
+}
+
+.debug-preview-loading {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: rgba(29, 33, 41, 0.72);
+  color: #ffffff;
+  font-size: 12px;
 }
 
 .debug-empty-hint {

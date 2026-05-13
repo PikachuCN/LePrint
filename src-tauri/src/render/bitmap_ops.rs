@@ -388,21 +388,13 @@ fn crop_bitmap(bitmap: &Bitmap, crop: &BitmapCrop) -> Result<Bitmap, String> {
 
 fn draw_debug_grid(bitmap: &mut Bitmap) -> Result<(), String> {
     validate_bitmap(bitmap)?;
-    let one_mm_x = mm_to_px(1.0, bitmap.dpi_x).max(1);
-    let one_mm_y = mm_to_px(1.0, bitmap.dpi_y).max(1);
-    let five_mm_x = mm_to_px(5.0, bitmap.dpi_x).max(1);
-    let five_mm_y = mm_to_px(5.0, bitmap.dpi_y).max(1);
+    let ten_mm_x = mm_to_px(10.0, bitmap.dpi_x).max(1);
+    let ten_mm_y = mm_to_px(10.0, bitmap.dpi_y).max(1);
 
-    for x in (0..bitmap.width_px).step_by(one_mm_x as usize) {
-        draw_vertical_line(bitmap, x, [220, 229, 255, 255]);
-    }
-    for y in (0..bitmap.height_px).step_by(one_mm_y as usize) {
-        draw_horizontal_line(bitmap, y, [220, 229, 255, 255]);
-    }
-    for x in (0..bitmap.width_px).step_by(five_mm_x as usize) {
+    for x in (0..bitmap.width_px).step_by(ten_mm_x as usize) {
         draw_vertical_line(bitmap, x, [178, 191, 230, 255]);
     }
-    for y in (0..bitmap.height_px).step_by(five_mm_y as usize) {
+    for y in (0..bitmap.height_px).step_by(ten_mm_y as usize) {
         draw_horizontal_line(bitmap, y, [178, 191, 230, 255]);
     }
 

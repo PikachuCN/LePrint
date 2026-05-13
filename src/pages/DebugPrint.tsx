@@ -47,6 +47,7 @@ const { Paragraph, Text } = Typography;
 const canvasMaxWidthPx = 640;
 const defaultPaper = createFallbackPaper(50, 30);
 const customPaperPrefix = 'custom_';
+const previewDebounceMs = 450;
 
 export function DebugPrint() {
   const [debugGrid, setDebugGrid] = useState(true);
@@ -71,6 +72,7 @@ export function DebugPrint() {
   );
   const calibrationLoadKeyRef = useRef('');
   const capabilitiesLoadingRef = useRef(false);
+  const previewRequestKeyRef = useRef('');
 
   const customPaper = useMemo(
     () => ({
@@ -189,6 +191,36 @@ export function DebugPrint() {
       return current === nextPaperId ? current : nextPaperId;
     });
   }, [isCustomPaper, rotatedTemplateSize.heightMm, rotatedTemplateSize.widthMm]);
+
+  useEffect(() => {
+    if (!selectedTemplateId || !calibration.printerName || loadingTemplates || loadingCapabilities) {
+      return undefined;
+    }
+
+    const timer = window.setTimeout(() => {
+      void loadPreview(true);
+    }, previewDebounceMs);
+
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 预览请求依赖已逐项列出，避免 loadPreview 函数身份变化导致循环自动刷新。
+  }, [
+    calibration.dpi,
+    calibration.mirrorX,
+    calibration.mirrorY,
+    calibration.offsetXmm,
+    calibration.offsetYmm,
+    calibration.printerName,
+    calibration.rotation,
+    calibration.scaleX,
+    calibration.scaleY,
+    debugGrid,
+    loadingCapabilities,
+    loadingTemplates,
+    selectedPaper.heightMm,
+    selectedPaper.id,
+    selectedPaper.widthMm,
+    selectedTemplateId,
+  ]);
 
   async function loadPrinters() {
     setLoadingPrinters(true);
@@ -383,15 +415,24 @@ export function DebugPrint() {
     updatePaper(customPaperId(widthMm, heightMm));
   }
 
-  async function loadPreview() {
+  async function loadPreview(silent = false) {
+    const request = buildPreviewRequest();
+    const requestKey = JSON.stringify(request);
+    previewRequestKeyRef.current = requestKey;
     setLoading(true);
     try {
-      const response = await previewTemplate(buildPreviewRequest());
-      setPreviewUrl(response.dataUrl);
+      const response = await previewTemplate(request);
+      if (previewRequestKeyRef.current === requestKey) {
+        setPreviewUrl(response.dataUrl);
+      }
     } catch (error) {
-      Message.error(error instanceof Error ? error.message : '生成预览失败');
+      if (!silent) {
+        Message.error(error instanceof Error ? error.message : '生成预览失败');
+      }
     } finally {
-      setLoading(false);
+      if (previewRequestKeyRef.current === requestKey) {
+        setLoading(false);
+      }
     }
   }
 
@@ -686,11 +727,14 @@ export function DebugPrint() {
               />
               <MetricTag label="最终纸张" value={paperLabel(selectedPaper)} color="blue" />
               <MetricTag label="驱动能力" value={capabilities ? `驱动纸张 ${driverPaperCount} 个` : '默认纸张'} color={capabilities ? 'arcoblue' : 'gray'} />
-              <MetricTag label="辅助显示" value="1mm / 5mm / 可打印区域" color="purple" />
+              <MetricTag label="辅助显示" value="10mm 网格 / 可打印区域" color="purple" />
             </div>
             <div className="debug-canvas-scroll">
               {previewUrl ? (
-                <img className="debug-canvas-image" src={previewUrl} alt="最终纸张画布" />
+                <div className="debug-preview-frame">
+                  <img className="debug-canvas-image" src={previewUrl} alt="最终纸张画布" />
+                  {loading ? <span className="debug-preview-loading">正在更新预览</span> : null}
+                </div>
               ) : (
                 <div
                   className="debug-label-canvas"
@@ -701,7 +745,7 @@ export function DebugPrint() {
                     style={mmRectStyle(printableArea, canvasMetrics.mmToPx)}
                     aria-label="可打印区域"
                   />
-                  <div className="debug-empty-hint">点击“生成预览”后显示后端最终纸张 PNG</div>
+                  <div className="debug-empty-hint">选择模板和打印机后会自动生成预览</div>
                 </div>
               )}
             </div>
@@ -710,8 +754,8 @@ export function DebugPrint() {
       </Grid.Row>
       <Space className="debug-actions" wrap>
         <Switch checked={debugGrid} onChange={setDebugGrid} checkedText="网格" uncheckedText="无网格" />
-        <Button icon={<IconRefresh />} loading={loading} onClick={loadPreview}>
-          生成预览
+        <Button icon={<IconRefresh />} loading={loading} onClick={() => void loadPreview(false)}>
+          立即刷新预览
         </Button>
         <Button
           icon={<IconPrinter />}
@@ -806,11 +850,9 @@ function canvasStyle(metrics: { widthPx: number; heightPx: number; mmToPx: numbe
   return {
     width: metrics.widthPx,
     height: metrics.heightPx,
-    '--debug-grid-1mm': `${metrics.mmToPx}px`,
-    '--debug-grid-5mm': `${metrics.mmToPx * 5}px`,
+    '--debug-grid-10mm': `${metrics.mmToPx * 10}px`,
   } as CSSProperties & {
-    '--debug-grid-1mm': string;
-    '--debug-grid-5mm': string;
+    '--debug-grid-10mm': string;
   };
 }
 

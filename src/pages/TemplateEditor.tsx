@@ -127,6 +127,7 @@ export function TemplateEditor() {
   const selectedComponent = components.find((component) => component.id === selectedComponentId);
   const previewPaper = fallbackPaper;
   const isHtmlTemplate = activeTemplate?.mode === 'html';
+  const editorPreviewData = useMemo(() => firstTestDataOrEmpty(testData), [testData]);
   const testDataStatus = useMemo(() => summarizeTestData(testData), [testData]);
   const canvasMetrics = useMemo(() => {
     if (!activeTemplate) {
@@ -764,7 +765,7 @@ export function TemplateEditor() {
                         onClick={() => setSelectedComponentId(component.id)}
                         onPointerDown={(event) => startDrag(component, event)}
                       >
-                        <span className="editor-component-label">{componentLabel(component)}</span>
+                        {renderCanvasComponent(component, editorPreviewData, canvasMetrics.mmToPx)}
                         {component.locked ? <span className="editor-lock-badge">锁</span> : null}
                         {component.id === selectedComponentId && !component.locked ? (
                           <>
@@ -1309,6 +1310,8 @@ function canvasStyle(widthPx: number, heightPx: number, mmToPx: number) {
 }
 
 function componentStyle(component: EditorComponent, mmToPx: number): CSSProperties {
+  const style = component.style ?? {};
+  const border = recordOr(style.border);
   return {
     left: component.xMm * mmToPx,
     top: component.yMm * mmToPx,
@@ -1317,7 +1320,60 @@ function componentStyle(component: EditorComponent, mmToPx: number): CSSProperti
     zIndex: component.zIndex ?? component.index,
     transform: component.rotate ? `rotate(${component.rotate}deg)` : undefined,
     display: component.visible === false ? 'none' : undefined,
+    background: componentBackground(component),
+    color: componentTextColor(component),
+    borderWidth: numberOr(border.widthPx, component.type === 'rect' ? 1 : 0),
+    borderStyle: stringOr(border.style, component.type === 'rect' ? 'solid' : 'dashed'),
+    borderColor: stringOr(border.color, component.id ? '#86909c' : defaultColor),
   };
+}
+
+function renderCanvasComponent(
+  component: EditorComponent,
+  data: Record<string, unknown>,
+  mmToPx: number,
+) {
+  if (component.type === 'qrcode') {
+    return (
+      <div className="editor-component-media editor-qrcode-preview">
+        <div className="editor-qr-grid" />
+        <span>{component.binding ? `{{${component.binding}}}` : resolveComponentValue(component, data) || '二维码'}</span>
+      </div>
+    );
+  }
+  if (component.type === 'barcode') {
+    return (
+      <div className="editor-component-media editor-barcode-preview">
+        <div className="editor-barcode-lines" />
+        {booleanValue(component.raw.showText) ? (
+          <span>{resolveComponentValue(component, data) || component.binding || 'CODE128'}</span>
+        ) : null}
+      </div>
+    );
+  }
+  if (component.type === 'rect') {
+    return null;
+  }
+
+  const style = component.style ?? {};
+  const value = resolveComponentValue(component, data) || componentLabel(component);
+  return (
+    <span
+      className="editor-component-label"
+      style={{
+        justifyContent: flexAlign(stringOr(style.align, 'left')),
+        alignItems: flexVerticalAlign(stringOr(style.verticalAlign, 'top')),
+        fontSize: ptToCssPx(numberOr(style.fontSizePt, 9), mmToPx),
+        fontWeight: booleanValue(style.bold) ? 700 : 400,
+        fontStyle: booleanValue(style.italic) ? 'italic' : 'normal',
+        lineHeight: numberOr(style.lineHeight, 1.2),
+        whiteSpace: booleanValue(style.multiline) ? 'pre-wrap' : 'nowrap',
+        textAlign: stringOr(style.align, 'left') as CSSProperties['textAlign'],
+      }}
+    >
+      {value}
+    </span>
+  );
 }
 
 function componentLabel(component: EditorComponent) {
@@ -1337,6 +1393,72 @@ function componentLabel(component: EditorComponent) {
     return `{{${component.binding}}}`;
   }
   return component.id || component.type || '组件';
+}
+
+function componentBackground(component: EditorComponent) {
+  const style = component.style ?? {};
+  if (component.type === 'text' && booleanValue(style.reverse)) {
+    return '#000000';
+  }
+  return stringOr(style.background, component.type === 'rect' ? 'transparent' : '#ffffff');
+}
+
+function componentTextColor(component: EditorComponent) {
+  const style = component.style ?? {};
+  if (component.type === 'text' && booleanValue(style.reverse)) {
+    return '#ffffff';
+  }
+  return stringOr(style.color, defaultColor);
+}
+
+function resolveComponentValue(component: EditorComponent, data: Record<string, unknown>) {
+  if (component.binding) {
+    return valueToText(resolveBinding(data, component.binding));
+  }
+  return component.text ?? component.value ?? '';
+}
+
+function resolveBinding(data: Record<string, unknown>, binding: string) {
+  return binding.split('.').reduce<unknown>((current, part) => {
+    if (isPlainRecord(current)) {
+      return current[part];
+    }
+    return undefined;
+  }, data);
+}
+
+function valueToText(value: unknown) {
+  if (value === undefined || value === null) {
+    return '';
+  }
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+  return JSON.stringify(value);
+}
+
+function flexAlign(align: string) {
+  if (align === 'center') {
+    return 'center';
+  }
+  if (align === 'right') {
+    return 'flex-end';
+  }
+  return 'flex-start';
+}
+
+function flexVerticalAlign(align: string) {
+  if (align === 'middle') {
+    return 'center';
+  }
+  if (align === 'bottom') {
+    return 'flex-end';
+  }
+  return 'flex-start';
+}
+
+function ptToCssPx(pt: number, mmToPx: number) {
+  return Math.max(8, (pt / 72) * 25.4 * mmToPx);
 }
 
 function componentSummary(component: EditorComponent) {
@@ -1587,6 +1709,14 @@ function summarizeTestData(value: string) {
       ok: false,
       text: '测试数据格式有误',
     };
+  }
+}
+
+function firstTestDataOrEmpty(value: string): Record<string, unknown> {
+  try {
+    return parseTestDataItems(value)[0];
+  } catch {
+    return {};
   }
 }
 
