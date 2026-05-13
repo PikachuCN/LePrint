@@ -6,10 +6,10 @@ use windows_sys::Win32::{
         MoveToEx, PatBlt, Rectangle, SelectObject, SetBkMode, SetMapMode, SetTextColor,
         StretchDIBits, TextOutW, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLACK_PEN,
         CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH, DEVMODEW,
-        DIB_RGB_COLORS, DMORIENT_LANDSCAPE, DMORIENT_PORTRAIT, DMPAPER_USER, DM_IN_BUFFER,
-        DM_ORIENTATION, DM_OUT_BUFFER, DM_PAPERLENGTH, DM_PAPERSIZE, DM_PAPERWIDTH, FW_BOLD,
-        HORZRES, LOGPIXELSX, LOGPIXELSY, MM_TEXT, NULL_BRUSH, OUT_DEFAULT_PRECIS, PHYSICALHEIGHT,
-        PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH, SRCCOPY, TRANSPARENT, VERTRES, WHITENESS,
+        DIB_RGB_COLORS, DMORIENT_PORTRAIT, DMPAPER_USER, DM_IN_BUFFER, DM_ORIENTATION,
+        DM_OUT_BUFFER, DM_PAPERLENGTH, DM_PAPERSIZE, DM_PAPERWIDTH, FW_BOLD, HORZRES, LOGPIXELSX,
+        LOGPIXELSY, MM_TEXT, NULL_BRUSH, OUT_DEFAULT_PRECIS, PHYSICALHEIGHT, PHYSICALOFFSETX,
+        PHYSICALOFFSETY, PHYSICALWIDTH, SRCCOPY, TRANSPARENT, VERTRES, WHITENESS,
     },
     Graphics::Printing::{
         ClosePrinter, DocumentPropertiesW, OpenPrinterW, PRINTER_ACCESS_USE, PRINTER_DEFAULTSW,
@@ -740,7 +740,7 @@ fn custom_paper_devmode(
 
     unsafe {
         let devmode = &mut *devmode_ptr;
-        apply_custom_paper_fields(devmode, width, length, paper_orientation(paper_size));
+        apply_custom_paper_fields(devmode, width, length);
     }
 
     let merged = unsafe {
@@ -760,28 +760,17 @@ fn custom_paper_devmode(
     Ok(buffer)
 }
 
-fn apply_custom_paper_fields(
-    devmode: &mut DEVMODEW,
-    width_tenths_mm: i16,
-    length_tenths_mm: i16,
-    orientation: u32,
-) {
+fn apply_custom_paper_fields(devmode: &mut DEVMODEW, width_tenths_mm: i16, length_tenths_mm: i16) {
     unsafe {
         let printer_fields = &mut devmode.Anonymous1.Anonymous1;
-        printer_fields.dmOrientation = orientation as i16;
+        // 标签位图已经在 BitmapOps 中完成旋转，DEVMODE 只负责声明纸张尺寸。
+        // 固定为 portrait 可以避免部分驱动在横向纸张上再次旋转坐标系，抵消内容旋转。
+        printer_fields.dmOrientation = DMORIENT_PORTRAIT as i16;
         printer_fields.dmPaperSize = DMPAPER_USER as i16;
         printer_fields.dmPaperWidth = width_tenths_mm;
         printer_fields.dmPaperLength = length_tenths_mm;
     }
     devmode.dmFields |= DM_ORIENTATION | DM_PAPERSIZE | DM_PAPERWIDTH | DM_PAPERLENGTH;
-}
-
-fn paper_orientation(paper_size: &paper::PaperSize) -> u32 {
-    if paper_size.width_mm > paper_size.height_mm {
-        DMORIENT_LANDSCAPE
-    } else {
-        DMORIENT_PORTRAIT
-    }
 }
 
 struct PrinterHandle {
@@ -828,7 +817,7 @@ mod tests {
             dmSize: mem::size_of::<DEVMODEW>() as u16,
             ..DEVMODEW::default()
         };
-        apply_custom_paper_fields(&mut devmode, 500, 300, DMORIENT_LANDSCAPE);
+        apply_custom_paper_fields(&mut devmode, 500, 300);
 
         assert_eq!(devmode.dmSize, mem::size_of::<DEVMODEW>() as u16);
         assert_eq!(
@@ -837,7 +826,7 @@ mod tests {
         );
         unsafe {
             let printer_fields = devmode.Anonymous1.Anonymous1;
-            assert_eq!(printer_fields.dmOrientation, DMORIENT_LANDSCAPE as i16);
+            assert_eq!(printer_fields.dmOrientation, DMORIENT_PORTRAIT as i16);
             assert_eq!(printer_fields.dmPaperSize, DMPAPER_USER as i16);
             assert_eq!(printer_fields.dmPaperWidth, 500);
             assert_eq!(printer_fields.dmPaperLength, 300);
@@ -847,7 +836,7 @@ mod tests {
     #[test]
     fn custom_paper_devmode_sets_portrait_orientation() {
         let mut devmode = DEVMODEW::default();
-        apply_custom_paper_fields(&mut devmode, 400, 800, DMORIENT_PORTRAIT);
+        apply_custom_paper_fields(&mut devmode, 400, 800);
 
         unsafe {
             let printer_fields = devmode.Anonymous1.Anonymous1;

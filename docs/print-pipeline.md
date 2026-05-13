@@ -56,11 +56,12 @@ Template/Data → HTML → WebView2 隐藏渲染 → Bitmap 位图 → 旋转/�
 11. 从打印 DC 读取 `LOGPIXELSX / LOGPIXELSY`，按最终位图的物理毫米尺寸换算目标设备像素。模板 DPI 和打印机 DPI 不一致时，物理尺寸仍保持不变。
 12. 在 Rust 侧先用最近邻方式把最终纸张位图缩放到目标设备像素，再把 RGBA 合成到白底并转换为 32 位 BGRA DIBSection。alpha 通道不参与打印，避免驱动把透明或半透明像素解释为空白。
 13. 后端使用 `WINSPOOL` 创建设备 DC，把最终纸张位图转换为 32 位 top-down BGRA DIB，再从打印 DC 原点使用 `StretchDIBits` 以 1:1 设备像素写入打印机。打印 DC 的原点通常已经是驱动处理后的可打印区域原点，因此不额外叠加 `PHYSICALOFFSETX / PHYSICALOFFSETY`，避免图像被推到纸外。这里的提交方式参考了同机可正常打印的 `copy` 项目实现。
-14. 如果驱动报告的 `PHYSICALWIDTH / PHYSICALHEIGHT` 小于目标位图，后端只记录警告并继续绘制，不在 `StartPage` 之后提前返回错误，避免驱动纸张信息不准确时直接输出白纸。
-15. 为了兼容会忽略 DIB 位图但能正常绘制 GDI 基础图形的标签机驱动，后端会把目标设备像素图阈值化为黑白 run，并使用 `MoveToEx / LineTo` 叠加绘制黑色线段。这个兜底路径和 GDI 自检页使用同类基础图元，牺牲灰度，但适合标签、二维码、条码和文字。
-16. 打印前会记录非敏感诊断信息，包括源位图像素、源 DPI、目标设备像素、打印机 DPI、可打印区域、物理纸张像素、最终位图近似白度和黑色 run 数，用于区分“渲染白图”和“GDI 提交失败”。调试网格开启时，GDI 位图打印页会额外绘制基础 GDI 诊断边框，用于判断打印 DC 坐标和驱动裁剪是否正常。
-17. 调用 `EndPage` 和 `EndDoc` 完成任务。
-18. 通过 WebSocket 推送 `queued`、`rendering`、`spooling`、`printing`、`completed`、`failed` 或 `cancelled`。
+14. 自定义纸张的 `DEVMODE` 固定使用 `DMORIENT_PORTRAIT`，只声明最终纸张宽高；内容旋转统一由 BitmapOps 完成，避免驱动横向模式再次旋转坐标系而抵消标签旋转。
+15. 如果驱动报告的 `PHYSICALWIDTH / PHYSICALHEIGHT` 小于目标位图，后端只记录警告并继续绘制，不在 `StartPage` 之后提前返回错误，避免驱动纸张信息不准确时直接输出白纸。
+16. 为了兼容会忽略 DIB 位图但能正常绘制 GDI 基础图形的标签机驱动，后端会把目标设备像素图阈值化为黑白 run，并使用 `MoveToEx / LineTo` 叠加绘制黑色线段。这个兜底路径和 GDI 自检页使用同类基础图元，牺牲灰度，但适合标签、二维码、条码和文字。
+17. 打印前会记录非敏感诊断信息，包括源位图像素、源 DPI、目标设备像素、打印机 DPI、可打印区域、物理纸张像素、最终位图近似白度和黑色 run 数，用于区分“渲染白图”和“GDI 提交失败”。调试网格开启时，GDI 位图打印页会额外绘制基础 GDI 诊断边框，用于判断打印 DC 坐标和驱动裁剪是否正常。
+18. 调用 `EndPage` 和 `EndDoc` 完成任务。
+19. 通过 WebSocket 推送 `queued`、`rendering`、`spooling`、`printing`、`completed`、`failed` 或 `cancelled`。
 
 渲染限流只覆盖 HTML/位图阶段，不覆盖 GDI 提交阶段。这样后续切换为隐藏 WebView2 捕获时，可以避免多个隐藏 WebView 同时抢占资源；已经生成位图的任务仍可以继续交给 Windows spooler。
 
