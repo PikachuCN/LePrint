@@ -597,6 +597,8 @@ HTTP/1.1 204 No Content
 
 生成模板预览 PNG。当前版本已经复用模板解析、变量绑定和毫米换算逻辑，并在 Rust 侧生成 PNG dataUrl；后续 WebView2 位图捕获里程碑会把 HTML 到位图的内部实现切换为隐藏 WebView2。
 
+编辑器可以在请求中额外传入 `template` 草稿对象。传入后后端会直接渲染该草稿，不需要先保存到数据库；第三方系统只按 `templateId` 预览已保存模板即可。
+
 请求示例：
 
 ```http
@@ -608,6 +610,7 @@ Content-Type: application/json
 ```json
 {
   "templateId": "asset-50x30",
+  "template": null,
   "data": {
     "assetCode": "FA-2026-0001",
     "assetName": "ThinkPad X1",
@@ -651,6 +654,8 @@ Content-Type: application/json
 | `dataUrl` | string | 可直接赋给 `<img src>` 的 PNG dataUrl |
 
 `options` 当前支持调试网格、目标纸张、旋转、镜像、缩放、毫米偏移和像素裁剪。处理顺序是：先按模板自身尺寸渲染标签位图，再对标签位图做裁剪、镜像、旋转、缩放，最后创建最终纸张尺寸的白底位图，并按 `offsetXmm / offsetYmm` 把标签图贴放到纸张画布上。`options.paper` 是最终纸张尺寸；显式传入后不会被 `scaleX / scaleY` 自动撑大，缩放只改变标签图在纸张上的占用。模板 `40 x 80mm` 在 `rotation: 90` 或 `270` 时推荐纸张为 `80 x 40mm`。如果不传 `options.paper`，后端按旋转/缩放后的标签外接尺寸自动推导纸张。
+
+文本组件的 `style.verticalAlign` 支持 `top`、`middle`、`bottom`。预览和打印使用同一套 HTML 生成逻辑，`middle` 会在组件框内垂直居中。
 
 ## POST /templates/render/export
 

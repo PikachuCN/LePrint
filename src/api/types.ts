@@ -120,6 +120,7 @@ export interface TemplateImportResponse {
 
 export interface TemplatePreviewRequest {
   templateId: string;
+  template?: LabelTemplate;
   data: Record<string, unknown>;
   options?: {
     debugGrid?: boolean;

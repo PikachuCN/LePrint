@@ -76,6 +76,7 @@ pub struct TemplateImportItem {
 #[serde(rename_all = "camelCase")]
 pub struct PreviewRequest {
     pub template_id: String,
+    pub template: Option<LabelTemplate>,
     #[serde(default)]
     pub data: Value,
     #[serde(default)]
@@ -362,11 +363,20 @@ async fn render_bitmap_for_request(
     state: &ApiState,
     request: PreviewRequest,
 ) -> Result<Bitmap, Response> {
-    let template = state
-        .database
-        .get_template(&request.template_id)
-        .map_err(|error| internal_error(error.to_string()))?
-        .ok_or_else(|| template_not_found(&request.template_id))?;
+    let template = match request.template {
+        Some(mut template) => {
+            // 预览允许使用前端正在编辑但尚未保存的模板草稿，避免属性面板改动后仍看到旧数据库内容。
+            if template.id.trim().is_empty() {
+                template.id = request.template_id.clone();
+            }
+            template
+        }
+        None => state
+            .database
+            .get_template(&request.template_id)
+            .map_err(|error| internal_error(error.to_string()))?
+            .ok_or_else(|| template_not_found(&request.template_id))?,
+    };
     let data = if request.data.is_null() {
         json!({})
     } else {

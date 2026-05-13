@@ -71,6 +71,10 @@ fn build_custom_html(template: &LabelTemplate, data: &Value) -> Result<String, S
 }
 
 fn component_html(component: &LabelComponent, data: &Value, dpi: u32) -> Result<String, String> {
+    if !component_is_visible(component) {
+        return Ok(String::new());
+    }
+
     match component {
         LabelComponent::Text(component) => {
             let text = component
@@ -87,6 +91,12 @@ fn component_html(component: &LabelComponent, data: &Value, dpi: u32) -> Result<
             let mut style = base_style(&component.base, dpi);
             if let Some(font_size) = component.style.font_size_pt {
                 style.push_str(&format!("font-size:{}px;", pt_to_px(font_size, dpi)));
+            }
+            if let Some(font_family) = &component.style.font_family {
+                style.push_str(&format!("font-family:{};", sanitize_css_value(font_family)));
+            }
+            if let Some(line_height) = component.style.line_height {
+                style.push_str(&format!("line-height:{line_height};"));
             }
             let auto_fit_attrs = if component.style.auto_fit.unwrap_or(false) {
                 let base_font_size = pt_to_px(component.style.font_size_pt.unwrap_or(9.0), dpi);
@@ -115,6 +125,12 @@ fn component_html(component: &LabelComponent, data: &Value, dpi: u32) -> Result<
             } else {
                 style.push_str("white-space:nowrap;");
             }
+            style.push_str("display:flex;flex-direction:column;");
+            style.push_str(&format!(
+                "align-items:{};justify-content:{};",
+                horizontal_flex_align(component.style.align.as_deref()),
+                vertical_flex_align(component.style.vertical_align.as_deref())
+            ));
             if component.style.reverse.unwrap_or(false) {
                 style.push_str("background:#000;color:#fff;");
             } else {
@@ -133,7 +149,7 @@ fn component_html(component: &LabelComponent, data: &Value, dpi: u32) -> Result<
             }
 
             Ok(format!(
-                "<div class=\"cmp text\" data-cmp-id=\"{}\"{} style=\"{}\">{}</div>",
+                "<div class=\"cmp text\" data-cmp-id=\"{}\"{} style=\"{}\"><span class=\"cmp-text-content\">{}</span></div>",
                 escape_html(&component.base.id),
                 auto_fit_attrs,
                 style,
@@ -235,6 +251,16 @@ fn base_style(base: &ComponentBase, dpi: u32) -> String {
     style
 }
 
+fn component_is_visible(component: &LabelComponent) -> bool {
+    let base = match component {
+        LabelComponent::Text(component) => &component.base,
+        LabelComponent::Qrcode(component) => &component.base,
+        LabelComponent::Barcode(component) => &component.base,
+        LabelComponent::Rect(component) => &component.base,
+    };
+    base.visible != Some(false)
+}
+
 fn border_style(border: &BorderStyle) -> String {
     format!(
         "border:{}px {} {};",
@@ -244,12 +270,28 @@ fn border_style(border: &BorderStyle) -> String {
     )
 }
 
+fn horizontal_flex_align(align: Option<&str>) -> &'static str {
+    match align {
+        Some("center") => "center",
+        Some("right") => "flex-end",
+        _ => "flex-start",
+    }
+}
+
+fn vertical_flex_align(align: Option<&str>) -> &'static str {
+    match align {
+        Some("middle") => "center",
+        Some("bottom") => "flex-end",
+        _ => "flex-start",
+    }
+}
+
 fn pt_to_px(pt: f64, dpi: u32) -> u32 {
     (pt / 72.0 * f64::from(dpi)).round().max(1.0) as u32
 }
 
 fn css_reset() -> &'static str {
-    "*{box-sizing:border-box;}html,body{width:100%;height:100%;margin:0;padding:0;background:#fff;}body{font-family:\"Microsoft YaHei\",Arial,sans-serif;color:#000;}img,svg{max-width:100%;max-height:100%;}"
+    "*{box-sizing:border-box;}html,body{width:100%;height:100%;margin:0;padding:0;background:#fff;}body{font-family:\"Microsoft YaHei\",Arial,sans-serif;color:#000;}img,svg{max-width:100%;max-height:100%;}.cmp-text-content{display:block;width:100%;max-width:100%;overflow:hidden;text-overflow:ellipsis;line-height:inherit;}"
 }
 
 fn qrcode_svg(value: &str, error_correction: Option<&str>) -> Result<String, String> {
@@ -284,21 +326,22 @@ fn auto_fit_script() -> &'static str {
     await document.fonts.ready;
   }
   const fit = (el) => {
+    const target = el.querySelector('.cmp-text-content') || el;
     const min = Number(el.dataset.minFontSizePx || 8);
     const max = Number(el.dataset.maxFontSizePx || el.dataset.fontSizePx || 34);
     let low = Math.min(min, max);
     let high = Math.max(min, max);
     for (let i = 0; i < 12; i += 1) {
       const mid = (low + high) / 2;
-      el.style.fontSize = `${mid}px`;
-      const fits = el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1;
+      target.style.fontSize = `${mid}px`;
+      const fits = target.scrollWidth <= el.clientWidth + 1 && target.scrollHeight <= el.clientHeight + 1;
       if (fits) {
         low = mid;
       } else {
         high = mid;
       }
     }
-    el.style.fontSize = `${low.toFixed(2)}px`;
+    target.style.fontSize = `${low.toFixed(2)}px`;
   };
   document.querySelectorAll('[data-auto-fit="true"]').forEach(fit);
   window.__LABEL_READY__ = true;
@@ -357,6 +400,7 @@ mod tests {
         assert!(html.contains("ThinkPad X1"));
         assert!(html.contains("data-qr-value=\"FA-2026-0001\""));
         assert!(html.contains("data-auto-fit=\"true\""));
+        assert!(html.contains("class=\"cmp-text-content\""));
         assert!(html.contains("width:400px;height:240px"));
         assert!(html.contains("left:16px;top:16px;width:256px;height:40px"));
         assert!(html.contains("background-size:80px 80px,80px 80px"));
@@ -380,5 +424,32 @@ mod tests {
         .expect("构建 HTML 失败");
 
         assert!(html.contains("使用人:王五"));
+    }
+
+    #[test]
+    fn builds_text_html_with_vertical_middle_alignment() {
+        let mut template = defaults::asset_50x30_template();
+        if let LabelComponent::Text(component) = &mut template.components[0] {
+            component.style.vertical_align = Some("middle".to_string());
+            component.style.align = Some("center".to_string());
+            component.style.line_height = Some(1.1);
+        }
+
+        let html = build_label_html(&template, &json!({}), false).expect("构建 HTML 失败");
+
+        assert!(html.contains("align-items:center;justify-content:center;"));
+        assert!(html.contains("line-height:1.1;"));
+    }
+
+    #[test]
+    fn skips_hidden_component_in_html() {
+        let mut template = defaults::asset_50x30_template();
+        if let LabelComponent::Text(component) = &mut template.components[0] {
+            component.base.visible = Some(false);
+        }
+
+        let html = build_label_html(&template, &json!({}), false).expect("构建 HTML 失败");
+
+        assert!(!html.contains("data-cmp-id=\"title\""));
     }
 }

@@ -919,6 +919,7 @@ fn schemas() -> Value {
             "required": ["templateId"],
             "properties": {
                 "templateId": { "type": "string" },
+                "template": { "$ref": "#/components/schemas/LabelTemplate" },
                 "data": { "type": "object", "additionalProperties": true },
                 "options": { "$ref": "#/components/schemas/PreviewOptions" }
             }

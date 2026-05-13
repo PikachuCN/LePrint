@@ -271,12 +271,13 @@ export function TemplateEditor() {
 
     setLoadingPreview(true);
     try {
-      if (dirty) {
-        await saveTemplate({ ...activeTemplate, updatedAt: new Date().toISOString() });
-        setDirty(false);
-      }
+      const draftTemplate = {
+        ...activeTemplate,
+        updatedAt: new Date().toISOString(),
+      };
       const response = await previewTemplate({
-        templateId: activeTemplate.id,
+        templateId: draftTemplate.id,
+        template: draftTemplate,
         data,
         options: {
           debugGrid: false,
