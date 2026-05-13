@@ -100,6 +100,13 @@
 3. 必须支持指定打印机、纸张、DPI、副本、批量任务、任务状态和取消。
 4. 打印进度至少包含 `queued`、`rendering`、`spooling`、`printing`、`completed`、`failed`、`cancelled`。
 5. 修改打印链路后必须同步更新 `docs/print-pipeline.md`。
+6. 当前已验证可用的核心打印路径不得随意重写：模板按自身尺寸渲染为最终 PNG，BitmapOps 完成旋转、镜像、缩放、偏移和贴纸张画布，然后由 Windows GDI 输出。
+7. `rotation` 表示标签内容旋转，`options.paper` 表示旋转和校准后的最终纸张尺寸；例如 `40 x 80mm` 标签旋转 `90°` 后推荐纸张是 `80 x 40mm`。
+8. GDI 打印必须按打印机 `LOGPIXELSX / LOGPIXELSY` 把毫米纸张换算成设备像素，禁止直接把模板位图像素当成打印机设备像素。
+9. 当前正常打印依赖 `OpenPrinterW / DocumentPropertiesW / DEVMODE / CreateDCW / StartDocW / StartPage / StretchDIBits / EndPage / EndDoc` 这条路径；如果要改 `src-tauri/src/print/windows_gdi.rs`，必须先确认不会破坏已修复的白纸、纯黑、自定义纸张、旋转和第二次打印问题。
+10. 打印任务必须在绘制失败时中止 GDI 文档，不能继续 `EndDoc` 伪装成功，避免打印机队列留下错误状态并影响第二次打印。
+11. 调试校准页导出的最终 PNG 和真正送入打印机的最终位图必须保持同源；排查打印问题时优先对比 `%TEMP%/LabelPrintServer/` 中保存的打印前 PNG、GDI 自检页和真实打印结果。
+12. 后续修改打印核心前至少执行 `cargo test --manifest-path src-tauri/Cargo.toml`、`powershell -ExecutionPolicy Bypass -File scripts\build-portable.ps1`，并手动验证“生成预览、导出最终 PNG、GDI 自检页、打印校准页、旋转 90° 标签打印”。
 
 ## 12. 单文件 exe 交付规范
 
@@ -133,9 +140,10 @@
 
 1. 必须使用 Git 管理项目。
 2. 每完成一个独立功能提交一次。
-3. 提交信息使用 Conventional Commits。
+3. 提交信息使用中文编写，并保留 Conventional Commits 的类型前缀，例如 `fix(print): 修复旋转标签打印白纸问题`、`feat(template): 支持 HTML 模板编辑`。
 4. 不要把多个无关功能混在一个提交里。
 5. 提交前尽量执行 `pnpm lint`、`pnpm typecheck`、`cargo fmt`、`cargo clippy`、`cargo test`。
+6. 如果某项检查因本机环境损坏或组件缺失无法执行，必须在最终说明中写清具体原因，不要假装通过。
 
 ## 16. 测试规范
 
