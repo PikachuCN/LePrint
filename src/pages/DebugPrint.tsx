@@ -40,6 +40,7 @@ import type {
   PrinterCalibration,
   PrinterCapabilities,
   PrinterInfo,
+  PrinterPaper,
   TemplatePreviewRequest,
 } from '../api/types';
 
@@ -74,7 +75,7 @@ export function DebugPrint() {
   const capabilitiesLoadingRef = useRef(false);
   const previewRequestKeyRef = useRef('');
 
-  const customPaper = useMemo(
+  const customPaper = useMemo<PrinterPaper>(
     () => ({
       ...createFallbackPaper(customPaperSize.widthMm, customPaperSize.heightMm),
       id: customPaperId(customPaperSize.widthMm, customPaperSize.heightMm),
@@ -83,9 +84,23 @@ export function DebugPrint() {
     }),
     [customPaperName, customPaperSize],
   );
+  const selectedTemplate = templates.find((template) => template.id === selectedTemplateId);
+  const templatePaper = useMemo<PrinterPaper | null>(() => {
+    const settings = selectedTemplate?.printSettings;
+    if (!settings?.paperWidthMm || !settings.paperHeightMm) {
+      return null;
+    }
+    return {
+      id: settings.paperId || customPaperId(settings.paperWidthMm, settings.paperHeightMm),
+      name: settings.paperName || `${formatMm(settings.paperWidthMm)}mm x ${formatMm(settings.paperHeightMm)}mm`,
+      widthMm: settings.paperWidthMm,
+      heightMm: settings.paperHeightMm,
+      source: 'template',
+    };
+  }, [selectedTemplate?.printSettings]);
   const paperOptions = useMemo(
-    () => [...buildPaperOptions(capabilities, defaultPaper), customPaper],
-    [capabilities, customPaper],
+    () => uniquePaperOptions([...buildPaperOptions(capabilities, defaultPaper), ...(templatePaper ? [templatePaper] : []), customPaper]),
+    [capabilities, customPaper, templatePaper],
   );
   const selectedPaper = useMemo(
     () => (isCustomPaperId(selectedPaperId) ? customPaper : findPaperById(paperOptions, selectedPaperId) ?? paperOptions[0] ?? defaultPaper),
@@ -108,7 +123,6 @@ export function DebugPrint() {
       mmToPx,
     };
   }, [selectedPaper]);
-  const selectedTemplate = templates.find((template) => template.id === selectedTemplateId);
   const rotatedTemplateSize = useMemo(
     () =>
       rotatedPaperSize(
@@ -144,6 +158,7 @@ export function DebugPrint() {
       return;
     }
     void loadCapabilities(calibration.printerName);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 这里只跟随打印机名刷新驱动能力，避免模板套用纸张时被函数身份变化重复触发。
   }, [calibration.printerName]);
 
   useEffect(() => {
@@ -173,7 +188,16 @@ export function DebugPrint() {
       return;
     }
     void loadSavedCalibration(calibration.printerName, calibration.paperKey, calibration.dpi);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 这里按当前校准键加载保存参数，函数本身读取最新模板默认值，不作为触发源。
   }, [calibration.printerName, calibration.paperKey, calibration.dpi, loadingCapabilities]);
+
+  useEffect(() => {
+    if (!selectedTemplate) {
+      return;
+    }
+    applyTemplatePrintSettings(selectedTemplate);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 切换模板时只应用一次模板默认打印设置，后续手动校准修改不应被模板对象刷新覆盖。
+  }, [selectedTemplateId]);
 
   useEffect(() => {
     if (!isCustomPaper) {
@@ -267,8 +291,11 @@ export function DebugPrint() {
     try {
       const response = await getPrinterCapabilities(printerName);
       setCapabilities(response);
+      const templatePaperId = selectedTemplate?.printSettings?.paperId;
       setSelectedPaperId((current) =>
-        isCustomPaperId(current) || response.papers.some((paper) => paper.id === current)
+        isCustomPaperId(current) ||
+        response.papers.some((paper) => paper.id === current) ||
+        (templatePaperId && current === templatePaperId)
           ? current
           : response.papers[0]?.id ?? defaultPaper.id,
       );
@@ -301,6 +328,7 @@ export function DebugPrint() {
       setCalibration((current) => {
         const next = {
           ...createDefaultCalibration(printerName, paperKey, dpi),
+          ...templateCalibrationDefaults(selectedTemplate),
           updatedAt: current.updatedAt,
         };
         return calibrationEquals(current, next) ? current : next;
@@ -371,6 +399,42 @@ export function DebugPrint() {
     ));
   }
 
+  function applyTemplatePrintSettings(template: LabelTemplate) {
+    const settings = template.printSettings;
+    const templateRotation = template.layout.rotation ?? 0;
+    const templateMirrorX = template.layout.mirrorX ?? false;
+    const templateMirrorY = template.layout.mirrorY ?? false;
+    const paperSize = settings?.paperWidthMm && settings.paperHeightMm
+      ? {
+          widthMm: roundMm(settings.paperWidthMm),
+          heightMm: roundMm(settings.paperHeightMm),
+        }
+      : rotatedPaperSize(template.size.widthMm, template.size.heightMm, templateRotation);
+    const paperId = settings?.paperId || customPaperId(paperSize.widthMm, paperSize.heightMm);
+    const paperName = settings?.paperName || '模板尺寸纸张';
+
+    setCustomPaperName(paperName);
+    setCustomPaperSize(paperSize);
+    setSelectedPaperId((current) => (current === paperId ? current : paperId));
+    setCalibration((current) => {
+      const nextDpi = toSupportedDpi(settings?.dpi ?? current.dpi, current.dpi);
+      const next = {
+        ...current,
+        printerName: settings?.printerName?.trim() || current.printerName,
+        paperKey: paperId,
+        dpi: nextDpi,
+        offsetXmm: 0,
+        offsetYmm: 0,
+        scaleX: 1,
+        scaleY: 1,
+        rotation: templateRotation,
+        mirrorX: templateMirrorX,
+        mirrorY: templateMirrorY,
+      };
+      return calibrationEquals(current, next) ? current : next;
+    });
+  }
+
   function updatePaper(paperId: string) {
     setSelectedPaperId((current) => (current === paperId ? current : paperId));
     setCalibration((current) => (
@@ -405,7 +469,10 @@ export function DebugPrint() {
   }
 
   function resetCalibration() {
-    setCalibration(createDefaultCalibration(calibration.printerName, selectedPaper.id, calibration.dpi));
+    setCalibration({
+      ...createDefaultCalibration(calibration.printerName, selectedPaper.id, calibration.dpi),
+      ...templateCalibrationDefaults(selectedTemplate),
+    });
   }
 
   function useRecommendedCustomPaper() {
@@ -823,6 +890,17 @@ function createDefaultCalibration(
   };
 }
 
+function templateCalibrationDefaults(template: LabelTemplate | undefined): Partial<PrinterCalibration> {
+  if (!template) {
+    return {};
+  }
+  return {
+    rotation: template.layout.rotation ?? 0,
+    mirrorX: template.layout.mirrorX ?? false,
+    mirrorY: template.layout.mirrorY ?? false,
+  };
+}
+
 function calibrationEquals(left: PrinterCalibration, right: PrinterCalibration) {
   return (
     left.printerName === right.printerName &&
@@ -884,6 +962,17 @@ function customPaperId(widthMm: number, heightMm: number) {
 
 function isCustomPaperId(paperId: string) {
   return paperId.startsWith(customPaperPrefix);
+}
+
+function uniquePaperOptions(papers: PrinterPaper[]) {
+  const result = new Map<string, PrinterPaper>();
+  papers.forEach((paper) => {
+    const key = `${paper.id}_${paperSizeKey(paper.widthMm, paper.heightMm)}`;
+    if (!result.has(key)) {
+      result.set(key, paper);
+    }
+  });
+  return [...result.values()];
 }
 
 function roundMm(value: number) {
