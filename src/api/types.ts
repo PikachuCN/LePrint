@@ -91,8 +91,18 @@ export interface LabelTemplate {
     content: string;
     css?: string;
   };
+  printSettings?: TemplatePrintSettings;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface TemplatePrintSettings {
+  printerName?: string;
+  paperId?: string;
+  paperName?: string;
+  paperWidthMm?: number;
+  paperHeightMm?: number;
+  dpi?: 203 | 300 | 600;
 }
 
 export interface TemplateListResponse {

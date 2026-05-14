@@ -278,6 +278,7 @@ fn mock_generate_template(request: &GenerateTemplateRequest) -> Result<LabelTemp
         params,
         components,
         html: None,
+        print_settings: None,
         created_at: now.clone(),
         updated_at: now,
     })

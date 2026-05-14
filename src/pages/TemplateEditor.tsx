@@ -27,6 +27,7 @@ import {
   IconLock,
   IconPlus,
   IconPrinter,
+  IconRefresh,
   IconRobot,
   IconSave,
   IconUnlock,
@@ -36,13 +37,29 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   createPrintJob,
   generateTemplate,
+  getPrinterCapabilities,
   getPrinters,
   getTemplates,
   previewTemplate,
   saveTemplate,
 } from '../api/client';
-import { createFallbackPaper, paperLabel, rotatedPaperSize } from '../api/printerPaper';
-import type { LabelTemplate, PrinterInfo } from '../api/types';
+import {
+  buildPaperOptions,
+  createFallbackPaper,
+  findPaperById,
+  findPaperBySize,
+  paperLabel,
+  paperSizeKey,
+  rotatedPaperSize,
+  toSupportedDpi,
+} from '../api/printerPaper';
+import type {
+  LabelTemplate,
+  PrinterCapabilities,
+  PrinterInfo,
+  PrinterPaper,
+  TemplatePrintSettings,
+} from '../api/types';
 
 const { Paragraph, Text } = Typography;
 const defaultCanvasWidthPx = 560;
@@ -93,7 +110,8 @@ export function TemplateEditor() {
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const [printers, setPrinters] = useState<PrinterInfo[]>([]);
   const [loadingPrinters, setLoadingPrinters] = useState(false);
-  const [printerName, setPrinterName] = useState('');
+  const [loadingCapabilities, setLoadingCapabilities] = useState(false);
+  const [capabilities, setCapabilities] = useState<PrinterCapabilities | null>(null);
   const [canvasViewport, setCanvasViewport] = useState({
     width: defaultCanvasWidthPx,
     height: 640,
@@ -112,11 +130,16 @@ export function TemplateEditor() {
 
   const activeTemplate = templates.find((template) => template.id === activeTemplateId);
   const canvasWrapRef = useRef<HTMLDivElement | null>(null);
+  const defaultPrinterName = useMemo(
+    () => printers.find((printer) => printer.isDefault)?.name ?? printers[0]?.name ?? '',
+    [printers],
+  );
+  const templatePrinterName = activeTemplate?.printSettings?.printerName ?? defaultPrinterName;
   const fallbackPaper = useMemo(
     () => createFallbackPaper(activeTemplate?.size.widthMm ?? 50, activeTemplate?.size.heightMm ?? 30),
     [activeTemplate],
   );
-  const printPaper = useMemo(() => {
+  const recommendedPrintPaper = useMemo(() => {
     const size = rotatedPaperSize(
       activeTemplate?.size.widthMm ?? 50,
       activeTemplate?.size.heightMm ?? 30,
@@ -124,6 +147,31 @@ export function TemplateEditor() {
     );
     return createFallbackPaper(size.widthMm, size.heightMm);
   }, [activeTemplate]);
+  const templateStoredPaper = useMemo(() => {
+    const settings = activeTemplate?.printSettings;
+    if (!settings?.paperWidthMm || !settings.paperHeightMm) {
+      return null;
+    }
+    return {
+      id: settings.paperId || paperSizeKey(settings.paperWidthMm, settings.paperHeightMm),
+      name: settings.paperName || `${settings.paperWidthMm}mm x ${settings.paperHeightMm}mm`,
+      widthMm: settings.paperWidthMm,
+      heightMm: settings.paperHeightMm,
+      source: 'template',
+    } satisfies PrinterPaper;
+  }, [activeTemplate?.printSettings]);
+  const paperOptions = useMemo(
+    () => uniquePapers([...buildPaperOptions(capabilities, recommendedPrintPaper), recommendedPrintPaper], templateStoredPaper),
+    [capabilities, recommendedPrintPaper, templateStoredPaper],
+  );
+  const printPaper = useMemo(
+    () => resolveTemplatePrintPaper(activeTemplate?.printSettings, paperOptions, recommendedPrintPaper),
+    [activeTemplate?.printSettings, paperOptions, recommendedPrintPaper],
+  );
+  const templatePrintDpi = toSupportedDpi(
+    activeTemplate?.printSettings?.dpi ?? capabilities?.dpi.x ?? activeTemplate?.size.dpi,
+    activeTemplate?.size.dpi ?? 203,
+  );
   const components = useMemo(
     () => activeTemplate?.components.map((component, index) => normalizeComponent(component, index)) ?? [],
     [activeTemplate],
@@ -154,6 +202,15 @@ export function TemplateEditor() {
     void loadTemplates();
     void loadPrinters();
   }, []);
+
+  useEffect(() => {
+    if (!templatePrinterName) {
+      setCapabilities(null);
+      return;
+    }
+    void loadCapabilities(templatePrinterName);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 这里只跟随模板默认打印机刷新驱动能力，避免编辑其他模板字段时反复读取纸张。
+  }, [templatePrinterName]);
 
   useEffect(() => {
     if (!activeTemplate && templates[0]) {
@@ -200,14 +257,28 @@ export function TemplateEditor() {
     try {
       const response = await getPrinters();
       setPrinters(response.items);
-      const defaultPrinter = response.items.find((printer) => printer.isDefault) ?? response.items[0];
-      if (defaultPrinter) {
-        setPrinterName(defaultPrinter.name);
-      }
     } catch (error) {
       Message.error(error instanceof Error ? error.message : '读取打印机失败');
     } finally {
       setLoadingPrinters(false);
+    }
+  }
+
+  async function loadCapabilities(printerName: string) {
+    setLoadingCapabilities(true);
+    try {
+      const response = await getPrinterCapabilities(printerName);
+      setCapabilities(response);
+      if (activeTemplate?.printSettings?.printerName === printerName && !activeTemplate.printSettings.dpi) {
+        updateTemplatePrintSettings({
+          dpi: toSupportedDpi(response.dpi.x, activeTemplate.size.dpi),
+        });
+      }
+    } catch (error) {
+      setCapabilities(null);
+      Message.warning(error instanceof Error ? error.message : '读取打印机纸张能力失败，已使用模板尺寸纸张');
+    } finally {
+      setLoadingCapabilities(false);
     }
   }
 
@@ -305,7 +376,7 @@ export function TemplateEditor() {
       Message.warning('请先选择模板');
       return;
     }
-    if (!printerName.trim()) {
+    if (!templatePrinterName.trim()) {
       Message.warning('请先选择打印机');
       return;
     }
@@ -325,13 +396,13 @@ export function TemplateEditor() {
         setDirty(false);
       }
       const job = await createPrintJob({
-        printerName,
+        printerName: templatePrinterName,
         templateId: activeTemplate.id,
         copies: 1,
         data: items,
         options: {
           debugGrid: false,
-          dpi: activeTemplate.size.dpi,
+          dpi: templatePrintDpi,
           paper: {
             widthMm: printPaper.widthMm,
             heightMm: printPaper.heightMm,
@@ -358,6 +429,37 @@ export function TemplateEditor() {
       current.map((template) => (template.id === nextTemplate.id ? nextTemplate : template)),
     );
     setDirty(true);
+  }
+
+  function updateTemplatePrintSettings(patch: Partial<TemplatePrintSettings>) {
+    updateActiveTemplate((template) => ({
+      ...template,
+      printSettings: cleanPrintSettings({
+        ...(template.printSettings ?? {}),
+        ...patch,
+      }),
+    }));
+  }
+
+  function updateTemplatePrinter(printerName: string) {
+    updateTemplatePrintSettings({
+      printerName,
+      dpi: undefined,
+    });
+  }
+
+  function updateTemplatePaper(paperId: string) {
+    const paper = findPaperById(paperOptions, paperId) ?? recommendedPrintPaper;
+    updateTemplatePrintSettings({
+      paperId: paper.id,
+      paperName: paper.name,
+      paperWidthMm: roundMm(paper.widthMm),
+      paperHeightMm: roundMm(paper.heightMm),
+    });
+  }
+
+  function useRecommendedPrintPaper() {
+    updateTemplatePaper(recommendedPrintPaper.id);
   }
 
   function updateTemplateField(path: string, value: unknown) {
@@ -830,7 +932,24 @@ export function TemplateEditor() {
             </Tabs.TabPane>
             <Tabs.TabPane key="template" title="模板">
               {activeTemplate ? (
-                <TemplateFields template={activeTemplate} updateField={updateTemplateField} />
+                <TemplateFields
+                  template={activeTemplate}
+                  printers={printers}
+                  printerName={templatePrinterName}
+                  paperOptions={paperOptions}
+                  printPaper={printPaper}
+                  recommendedPaper={recommendedPrintPaper}
+                  printDpi={templatePrintDpi}
+                  loadingPrinters={loadingPrinters}
+                  loadingCapabilities={loadingCapabilities}
+                  capabilities={capabilities}
+                  updateField={updateTemplateField}
+                  updatePrinter={updateTemplatePrinter}
+                  updatePaper={updateTemplatePaper}
+                  updatePrintSettings={updateTemplatePrintSettings}
+                  refreshCapabilities={() => templatePrinterName && void loadCapabilities(templatePrinterName)}
+                  useRecommendedPaper={useRecommendedPrintPaper}
+                />
               ) : (
                 <Empty description="请选择模板" />
               )}
@@ -874,10 +993,10 @@ export function TemplateEditor() {
         <Paragraph type="secondary">支持单个 JSON 对象或对象数组；预览使用第一条数据，测试打印会按数组批量提交。</Paragraph>
         <Space direction="vertical" className="page-stack" style={{ marginBottom: 12 }}>
           <Select
-            value={printerName || undefined}
+            value={templatePrinterName || undefined}
             placeholder="选择打印机"
             loading={loadingPrinters}
-            onChange={(value) => setPrinterName(String(value))}
+            onChange={(value) => updateTemplatePrinter(String(value))}
           >
             {printers.map((printer) => (
               <Select.Option key={printer.name} value={printer.name}>
@@ -887,6 +1006,7 @@ export function TemplateEditor() {
           </Select>
           <Space wrap>
             <Tag color="blue">提交纸张：{paperLabel(printPaper)}</Tag>
+            <Tag color="green">提交 DPI：{templatePrintDpi}</Tag>
             <Tag color={testDataStatus.ok ? 'green' : 'red'}>{testDataStatus.text}</Tag>
           </Space>
         </Space>
@@ -1182,10 +1302,41 @@ function RectFields({ component, updateField }: ComponentSpecificFieldsProps) {
 
 interface TemplateFieldsProps {
   template: LabelTemplate;
+  printers: PrinterInfo[];
+  printerName: string;
+  paperOptions: PrinterPaper[];
+  printPaper: PrinterPaper;
+  recommendedPaper: PrinterPaper;
+  printDpi: 203 | 300 | 600;
+  loadingPrinters: boolean;
+  loadingCapabilities: boolean;
+  capabilities: PrinterCapabilities | null;
   updateField: (path: string, value: unknown) => void;
+  updatePrinter: (printerName: string) => void;
+  updatePaper: (paperId: string) => void;
+  updatePrintSettings: (patch: Partial<TemplatePrintSettings>) => void;
+  refreshCapabilities: () => void;
+  useRecommendedPaper: () => void;
 }
 
-function TemplateFields({ template, updateField }: TemplateFieldsProps) {
+function TemplateFields({
+  template,
+  printers,
+  printerName,
+  paperOptions,
+  printPaper,
+  recommendedPaper,
+  printDpi,
+  loadingPrinters,
+  loadingCapabilities,
+  capabilities,
+  updateField,
+  updatePrinter,
+  updatePaper,
+  updatePrintSettings,
+  refreshCapabilities,
+  useRecommendedPaper,
+}: TemplateFieldsProps) {
   return (
     <Space direction="vertical" className="page-stack">
       <FieldLabel label="模板名称">
@@ -1232,6 +1383,71 @@ function TemplateFields({ template, updateField }: TemplateFieldsProps) {
           垂直镜像
         </Checkbox>
       </Space>
+      <Descriptions
+        size="small"
+        column={1}
+        data={[
+          { label: '旋转后标签', value: paperLabel(recommendedPaper) },
+          { label: '默认纸张', value: paperLabel(printPaper) },
+          { label: '默认打印 DPI', value: printDpi },
+        ]}
+      />
+      <FieldLabel label="默认打印机">
+        <Select
+          value={printerName || undefined}
+          placeholder="选择模板默认打印机"
+          loading={loadingPrinters}
+          onChange={(value) => updatePrinter(String(value))}
+        >
+          {printers.map((printer) => (
+            <Select.Option key={printer.name} value={printer.name}>
+              {printer.name}{printer.isDefault ? '（系统默认）' : ''}
+            </Select.Option>
+          ))}
+        </Select>
+      </FieldLabel>
+      <Space wrap>
+        <Tag color={capabilities ? 'arcoblue' : 'gray'}>
+          {capabilities ? `驱动 DPI ${capabilities.dpi.x} x ${capabilities.dpi.y}` : '未读取驱动能力'}
+        </Tag>
+        <Tag color="blue">驱动纸张 {capabilities?.papers.length ?? 0} 个</Tag>
+        <Button
+          size="mini"
+          icon={<IconRefresh />}
+          loading={loadingCapabilities}
+          disabled={!printerName}
+          onClick={refreshCapabilities}
+        >
+          刷新纸张
+        </Button>
+      </Space>
+      <FieldLabel label="默认纸张">
+        <Select
+          value={printPaper.id}
+          placeholder="选择模板默认纸张"
+          loading={loadingCapabilities}
+          onChange={(value) => updatePaper(String(value))}
+        >
+          {paperOptions.map((paper) => (
+            <Select.Option key={paper.id} value={paper.id}>
+              {paperLabel(paper)}
+            </Select.Option>
+          ))}
+        </Select>
+      </FieldLabel>
+      <Button size="small" onClick={useRecommendedPaper}>
+        使用旋转后标签尺寸作为纸张
+      </Button>
+      <FieldLabel label="默认打印 DPI">
+        <Select
+          value={printDpi}
+          onChange={(value) => updatePrintSettings({ dpi: toSupportedDpi(value, printDpi) })}
+        >
+          <Select.Option value={203}>203</Select.Option>
+          <Select.Option value={300}>300</Select.Option>
+          <Select.Option value={600}>600</Select.Option>
+        </Select>
+      </FieldLabel>
     </Space>
   );
 }
@@ -1794,6 +2010,67 @@ function setTemplateNestedValue(template: LabelTemplate, path: string, value: un
   return setNestedValue(next, path, normalizeEmpty(value)) as unknown as LabelTemplate;
 }
 
+function resolveTemplatePrintPaper(
+  settings: TemplatePrintSettings | undefined,
+  papers: PrinterPaper[],
+  fallback: PrinterPaper,
+) {
+  if (settings?.paperId) {
+    const byId = findPaperById(papers, settings.paperId);
+    if (byId) {
+      return byId;
+    }
+  }
+  if (settings?.paperWidthMm && settings.paperHeightMm) {
+    const bySize = findPaperBySize(papers, settings.paperWidthMm, settings.paperHeightMm);
+    if (bySize) {
+      return bySize;
+    }
+    return {
+      id: settings.paperId || paperSizeKey(settings.paperWidthMm, settings.paperHeightMm),
+      name: settings.paperName || `${formatMm(settings.paperWidthMm)}mm x ${formatMm(settings.paperHeightMm)}mm`,
+      widthMm: settings.paperWidthMm,
+      heightMm: settings.paperHeightMm,
+      source: 'template',
+    };
+  }
+  return fallback;
+}
+
+function uniquePapers(papers: PrinterPaper[], extraPaper: PrinterPaper | null) {
+  const result = new Map<string, PrinterPaper>();
+  [...papers, ...(extraPaper ? [extraPaper] : [])].forEach((paper) => {
+    const key = `${paper.id}_${paperSizeKey(paper.widthMm, paper.heightMm)}`;
+    if (!result.has(key)) {
+      result.set(key, paper);
+    }
+  });
+  return [...result.values()];
+}
+
+function cleanPrintSettings(settings: TemplatePrintSettings): TemplatePrintSettings | undefined {
+  const next: TemplatePrintSettings = {};
+  if (settings.printerName?.trim()) {
+    next.printerName = settings.printerName.trim();
+  }
+  if (settings.paperId?.trim()) {
+    next.paperId = settings.paperId.trim();
+  }
+  if (settings.paperName?.trim()) {
+    next.paperName = settings.paperName.trim();
+  }
+  if (typeof settings.paperWidthMm === 'number' && settings.paperWidthMm > 0) {
+    next.paperWidthMm = roundMm(settings.paperWidthMm);
+  }
+  if (typeof settings.paperHeightMm === 'number' && settings.paperHeightMm > 0) {
+    next.paperHeightMm = roundMm(settings.paperHeightMm);
+  }
+  if (settings.dpi) {
+    next.dpi = settings.dpi;
+  }
+  return Object.keys(next).length ? next : undefined;
+}
+
 function cloneRecord(value: Record<string, unknown>) {
   return JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
 }
@@ -1857,6 +2134,10 @@ function stringValue(value: unknown) {
 
 function stringOr(value: unknown, fallback: string) {
   return typeof value === 'string' && value ? value : fallback;
+}
+
+function formatMm(value: number) {
+  return Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/\.?0+$/, '');
 }
 
 function textValue(value: unknown) {

@@ -28,6 +28,14 @@
     }
   ],
   "components": [],
+  "printSettings": {
+    "printerName": "Xprinter XP-D35E",
+    "paperId": "80x40",
+    "paperName": "80mm x 40mm",
+    "paperWidthMm": 80,
+    "paperHeightMm": 40,
+    "dpi": 300
+  },
   "createdAt": "2026-05-10T12:00:00+08:00",
   "updatedAt": "2026-05-10T12:00:00+08:00"
 }
@@ -50,12 +58,39 @@
 | `params` | array | 模板变量声明 |
 | `components` | array | 结构化组件列表 |
 | `html` | object | HTML 模板内容，仅 `html` 模式必填 |
+| `printSettings` | object | 可选模板默认打印机、纸张和 DPI |
 
 毫米到像素换算公式为：
 
 ```text
 px = mm / 25.4 * dpi
 ```
+
+## 模板默认打印设置
+
+`printSettings` 用于把模板和常用打印机、纸张、DPI 绑定起来。编辑器测试打印会默认使用这组设置；第三方通过 `/print/jobs` 只传 `templateId` 且未传 `options.paper` 或 `options.dpi` 时，后端也会从模板中补齐。
+
+```json
+{
+  "printSettings": {
+    "printerName": "Xprinter XP-D35E",
+    "paperId": "80x40",
+    "paperName": "80mm x 40mm",
+    "paperWidthMm": 80,
+    "paperHeightMm": 40,
+    "dpi": 300
+  }
+}
+```
+
+字段说明：
+
+- `printerName`：模板默认打印机名称。编辑器会自动带入该值；第三方打印请求省略 `printerName` 或传空字符串时，后端也会尝试使用它。
+- `paperId` / `paperName`：来源于打印机驱动纸张或应用内推荐纸张，用于编辑器回显和匹配纸张。
+- `paperWidthMm` / `paperHeightMm`：最终打印纸张尺寸，必须同时填写且大于 `0mm`。
+- `dpi`：默认打印渲染 DPI，仅允许 `203`、`300`、`600`。建议跟目标打印机 DPI 一致，例如 300dpi 标签机使用 `300`。
+
+显式请求参数优先级高于模板默认值：`/print/jobs` 中传入的 `options.paper` 和 `options.dpi` 会覆盖 `printSettings`。如果两者都没有，后端才按模板旋转和缩放后的外接尺寸推导纸张，并尝试读取打印机 DPI。
 
 ## 参数类型
 
@@ -607,6 +642,14 @@ HTML 结构建议使用 `div` 网格而不是原生 `<table>`，便于用毫米�
   },
   "params": [],
   "components": [],
+  "printSettings": {
+    "printerName": "Xprinter XP-D35E",
+    "paperId": "80x40",
+    "paperName": "80mm x 40mm",
+    "paperWidthMm": 80,
+    "paperHeightMm": 40,
+    "dpi": 300
+  },
   "html": {
     "content": "<div class=\"label\"><div class=\"title\">{{receiver.name}}</div><div>{{waybillNo}}</div></div>",
     "css": ".label{width:100%;height:100%;padding:4mm;font-family:\"Microsoft YaHei\"}.title{font-size:14pt;font-weight:700;}"
@@ -621,6 +664,8 @@ HTML 和 CSS 都支持 `{{field}}`、`{{receiver.name}}` 变量插值。服务�
 - 模板 `id` 和 `name` 不能为空。
 - 宽高必须大于 `0mm`。
 - DPI 仅允许 `203`、`300`、`600`。
+- `printSettings.dpi` 仅允许 `203`、`300`、`600`。
+- `printSettings.paperWidthMm` 和 `printSettings.paperHeightMm` 必须同时填写且大于 `0mm`。
 - `html` 模式必须提供 `html.content`。
 - 组件 `id` 不能为空。
 - 组件宽高必须大于 `0mm`。

@@ -16,12 +16,32 @@ pub fn validate_template(template: &LabelTemplate) -> Result<(), String> {
     if matches!(template.mode, TemplateMode::Html) && template.html.is_none() {
         return Err("HTML 模板必须提供 html 内容".to_string());
     }
+    validate_print_settings(template)?;
 
     for component in &template.components {
         validate_component(component, template.size.width_mm, template.size.height_mm)?;
     }
 
     Ok(())
+}
+
+fn validate_print_settings(template: &LabelTemplate) -> Result<(), String> {
+    let Some(settings) = &template.print_settings else {
+        return Ok(());
+    };
+
+    if let Some(dpi) = settings.dpi {
+        if !matches!(dpi, 203 | 300 | 600) {
+            return Err("模板默认打印 DPI 仅支持 203、300、600".to_string());
+        }
+    }
+
+    match (settings.paper_width_mm, settings.paper_height_mm) {
+        (Some(width_mm), Some(height_mm)) if width_mm > 0.0 && height_mm > 0.0 => Ok(()),
+        (Some(_), Some(_)) => Err("模板默认纸张尺寸必须大于 0mm".to_string()),
+        (None, None) => Ok(()),
+        _ => Err("模板默认纸张宽高必须同时填写".to_string()),
+    }
 }
 
 fn validate_component(
@@ -63,4 +83,51 @@ fn validate_barcode_format(format: Option<&str>, component_id: &str) -> Result<(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::template::{defaults::asset_50x30_template, schema::TemplatePrintSettings};
+
+    #[test]
+    fn accepts_template_print_settings_with_paper_and_dpi() {
+        let mut template = asset_50x30_template();
+        template.print_settings = Some(TemplatePrintSettings {
+            printer_name: Some("Xprinter XP-D35E".to_string()),
+            paper_id: Some("80x40".to_string()),
+            paper_name: Some("80mm x 40mm".to_string()),
+            paper_width_mm: Some(80.0),
+            paper_height_mm: Some(40.0),
+            dpi: Some(300),
+        });
+
+        assert!(validate_template(&template).is_ok());
+    }
+
+    #[test]
+    fn rejects_invalid_template_print_settings_dpi() {
+        let mut template = asset_50x30_template();
+        template.print_settings = Some(TemplatePrintSettings {
+            dpi: Some(299),
+            ..TemplatePrintSettings::default()
+        });
+
+        let error = validate_template(&template).expect_err("非法 DPI 应该被拒绝");
+
+        assert!(error.contains("默认打印 DPI"));
+    }
+
+    #[test]
+    fn rejects_incomplete_template_print_settings_paper() {
+        let mut template = asset_50x30_template();
+        template.print_settings = Some(TemplatePrintSettings {
+            paper_width_mm: Some(80.0),
+            ..TemplatePrintSettings::default()
+        });
+
+        let error = validate_template(&template).expect_err("缺少纸张高度应该被拒绝");
+
+        assert!(error.contains("纸张宽高必须同时填写"));
+    }
 }

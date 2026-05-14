@@ -97,6 +97,7 @@ pub fn asset_50x30_template() -> LabelTemplate {
             })),
         ],
         html: None,
+        print_settings: None,
         created_at: DEFAULT_TIME.to_string(),
         updated_at: DEFAULT_TIME.to_string(),
     }

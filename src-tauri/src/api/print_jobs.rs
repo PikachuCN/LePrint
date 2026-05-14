@@ -33,6 +33,7 @@ use crate::{
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreatePrintJobRequest {
+    #[serde(default)]
     pub printer_name: String,
     pub template_id: Option<String>,
     pub html: Option<String>,
@@ -144,10 +145,18 @@ pub async fn gdi_self_test(
 
 pub async fn enqueue_print_job(
     state: ApiState,
-    request: CreatePrintJobRequest,
+    mut request: CreatePrintJobRequest,
 ) -> Result<Json<CreatePrintJobResponse>, Response> {
     let template = resolve_template(&state, &request)
         .map_err(|(status, code, message)| api_error(status, code, message))?;
+    apply_template_print_defaults(&template, &mut request);
+    if request.printer_name.trim().is_empty() {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            ErrorCode::InvalidData,
+            "请先选择打印机，或在模板中保存默认打印机".to_string(),
+        ));
+    }
     let items = if request.data.is_empty() {
         vec![json!({})]
     } else {
@@ -496,9 +505,39 @@ fn resolve_template(
             content: html,
             css: request.css.clone(),
         }),
+        print_settings: None,
         created_at: Utc::now().to_rfc3339(),
         updated_at: Utc::now().to_rfc3339(),
     })
+}
+
+fn apply_template_print_defaults(template: &LabelTemplate, request: &mut CreatePrintJobRequest) {
+    let Some(settings) = &template.print_settings else {
+        return;
+    };
+
+    if request.printer_name.trim().is_empty() {
+        if let Some(printer_name) = settings.printer_name.as_deref() {
+            if !printer_name.trim().is_empty() {
+                request.printer_name = printer_name.trim().to_string();
+            }
+        }
+    }
+
+    if request.options.dpi.is_none() {
+        request.options.dpi = settings.dpi;
+    }
+
+    if request.options.paper.is_none() {
+        if let (Some(width_mm), Some(height_mm)) =
+            (settings.paper_width_mm, settings.paper_height_mm)
+        {
+            request.options.paper = Some(PrintPaper {
+                width_mm,
+                height_mm,
+            });
+        }
+    }
 }
 
 fn bitmap_options(options: &PrintJobOptions) -> BitmapTransformOptions {
@@ -677,4 +716,95 @@ fn publish_event(
             message,
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::template::{
+        defaults::asset_50x30_template,
+        schema::{LabelLayout, TemplatePrintSettings},
+    };
+
+    #[test]
+    fn template_print_settings_fill_missing_paper_and_dpi() {
+        let mut template = asset_50x30_template();
+        template.print_settings = Some(TemplatePrintSettings {
+            printer_name: Some("Xprinter XP-D35E".to_string()),
+            paper_width_mm: Some(80.0),
+            paper_height_mm: Some(40.0),
+            dpi: Some(300),
+            ..TemplatePrintSettings::default()
+        });
+        let mut request = print_request_without_options();
+        request.printer_name.clear();
+
+        apply_template_print_defaults(&template, &mut request);
+
+        assert_eq!(request.printer_name, "Xprinter XP-D35E");
+        assert_eq!(request.options.dpi, Some(300));
+        let paper = request.options.paper.expect("应该补齐模板默认纸张");
+        assert_eq!(paper.width_mm, 80.0);
+        assert_eq!(paper.height_mm, 40.0);
+    }
+
+    #[test]
+    fn explicit_print_options_override_template_print_settings() {
+        let mut template = asset_50x30_template();
+        template.print_settings = Some(TemplatePrintSettings {
+            paper_width_mm: Some(80.0),
+            paper_height_mm: Some(40.0),
+            dpi: Some(300),
+            ..TemplatePrintSettings::default()
+        });
+        let mut request = print_request_without_options();
+        request.options.dpi = Some(203);
+        request.options.paper = Some(PrintPaper {
+            width_mm: 50.0,
+            height_mm: 30.0,
+        });
+
+        apply_template_print_defaults(&template, &mut request);
+
+        assert_eq!(request.options.dpi, Some(203));
+        let paper = request.options.paper.expect("显式纸张不应被覆盖");
+        assert_eq!(paper.width_mm, 50.0);
+        assert_eq!(paper.height_mm, 30.0);
+    }
+
+    #[test]
+    fn imported_template_can_omit_print_settings() {
+        let json = serde_json::json!({
+            "id": "legacy-template",
+            "name": "旧模板",
+            "mode": "structured",
+            "version": 1,
+            "size": { "widthMm": 50, "heightMm": 30, "dpi": 203 },
+            "layout": {},
+            "params": [],
+            "components": [],
+            "createdAt": "2026-05-10T12:00:00+08:00",
+            "updatedAt": "2026-05-10T12:00:00+08:00"
+        });
+
+        let template: LabelTemplate = serde_json::from_value(json).expect("旧模板应保持兼容");
+
+        assert!(template.print_settings.is_none());
+        assert!(matches!(template.layout, LabelLayout { .. }));
+    }
+
+    fn print_request_without_options() -> CreatePrintJobRequest {
+        CreatePrintJobRequest {
+            printer_name: "Xprinter XP-D35E".to_string(),
+            template_id: Some("asset-50x30".to_string()),
+            html: None,
+            css: None,
+            copies: 1,
+            data: Vec::new(),
+            options: PrintJobOptions {
+                rotation: Some(90),
+                ..PrintJobOptions::default()
+            },
+        }
+    }
 }

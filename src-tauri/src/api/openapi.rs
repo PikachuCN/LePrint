@@ -845,8 +845,21 @@ fn schemas() -> Value {
                     "items": { "$ref": "#/components/schemas/LabelComponent" }
                 },
                 "html": { "$ref": "#/components/schemas/HtmlTemplate" },
+                "printSettings": { "$ref": "#/components/schemas/TemplatePrintSettings" },
                 "createdAt": { "type": "string", "format": "date-time" },
                 "updatedAt": { "type": "string", "format": "date-time" }
+            }
+        },
+        "TemplatePrintSettings": {
+            "type": "object",
+            "description": "模板默认打印设置。打印请求显式传入 options.paper 或 options.dpi 时优先使用请求值，否则从这里补齐。",
+            "properties": {
+                "printerName": { "type": "string" },
+                "paperId": { "type": "string" },
+                "paperName": { "type": "string" },
+                "paperWidthMm": { "type": "number", "exclusiveMinimum": 0 },
+                "paperHeightMm": { "type": "number", "exclusiveMinimum": 0 },
+                "dpi": { "type": "integer", "enum": [203, 300, 600] }
             }
         },
         "LabelSize": {
@@ -979,9 +992,11 @@ fn schemas() -> Value {
         },
         "CreatePrintJobRequest": {
             "type": "object",
-            "required": ["printerName"],
             "properties": {
-                "printerName": { "type": "string" },
+                "printerName": {
+                    "type": "string",
+                    "description": "目标打印机名称。使用 templateId 且模板保存了 printSettings.printerName 时可以省略或传空字符串。"
+                },
                 "templateId": { "type": "string" },
                 "html": { "type": "string" },
                 "css": { "type": "string" },

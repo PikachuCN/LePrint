@@ -13,6 +13,7 @@ pub struct LabelTemplate {
     pub params: Vec<TemplateParam>,
     pub components: Vec<LabelComponent>,
     pub html: Option<HtmlTemplate>,
+    pub print_settings: Option<TemplatePrintSettings>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -71,6 +72,17 @@ pub enum TemplateParamType {
 pub struct HtmlTemplate {
     pub content: String,
     pub css: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplatePrintSettings {
+    pub printer_name: Option<String>,
+    pub paper_id: Option<String>,
+    pub paper_name: Option<String>,
+    pub paper_width_mm: Option<f64>,
+    pub paper_height_mm: Option<f64>,
+    pub dpi: Option<u32>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

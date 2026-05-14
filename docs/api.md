@@ -368,6 +368,14 @@ Host: 127.0.0.1:17888
         }
       ],
       "components": [],
+      "printSettings": {
+        "printerName": "Xprinter XP-D35E",
+        "paperId": "80x40",
+        "paperName": "80mm x 40mm",
+        "paperWidthMm": 80,
+        "paperHeightMm": 40,
+        "dpi": 300
+      },
       "createdAt": "2026-05-10T12:00:00+08:00",
       "updatedAt": "2026-05-10T12:00:00+08:00"
     }
@@ -411,6 +419,14 @@ Host: 127.0.0.1:17888
       },
       "params": [],
       "components": [],
+      "printSettings": {
+        "printerName": "Xprinter XP-D35E",
+        "paperId": "80x40",
+        "paperName": "80mm x 40mm",
+        "paperWidthMm": 80,
+        "paperHeightMm": 40,
+        "dpi": 300
+      },
       "createdAt": "2026-05-10T12:00:00+08:00",
       "updatedAt": "2026-05-10T12:00:00+08:00"
     }
@@ -462,6 +478,14 @@ Content-Type: application/json
       },
       "params": [],
       "components": [],
+      "printSettings": {
+        "printerName": "Xprinter XP-D35E",
+        "paperId": "80x40",
+        "paperName": "80mm x 40mm",
+        "paperWidthMm": 80,
+        "paperHeightMm": 40,
+        "dpi": 300
+      },
       "createdAt": "2026-05-10T16:00:00+08:00",
       "updatedAt": "2026-05-10T16:00:00+08:00"
     }
@@ -792,7 +816,13 @@ Content-Type: application/json
 
 `templateId` 和 `html` 二选一。使用已保存的 HTML 模板时传 `templateId`；临时 HTML 打印可直接传 `html` 和可选 `css`。HTML 内容支持 `{{field}}` 和 `{{receiver.name}}` 变量语法，默认会阻止 `<script>` 和 `javascript:` 这类高风险内容。
 
-`options.paper` 是本次打印任务的目标纸张尺寸，不会改变模板尺寸。打印链路会先按模板自身 `size` 渲染标签图，再应用裁剪、旋转、镜像、缩放，最后贴放到最终纸张位图。显式传入 `options.paper` 时，校准缩放不会改变纸张宽高；若不传 `options.paper`，后端按旋转/缩放后的标签外接尺寸推导纸张。创建打印 DC 前会通过 `OpenPrinterW` 和 `DocumentPropertiesW` 读取驱动默认 `DEVMODE`，再设置自定义纸张宽高和方向，单位由毫米换算为 Windows 要求的 0.1mm，并交给驱动合并校验。GDI 绘制时会读取打印机 `LOGPIXELSX / LOGPIXELSY`，按最终纸张物理尺寸换算目标设备像素，并从驱动声明的可打印原点绘制，避免模板 DPI 和打印机 DPI 不一致导致压缩或拉伸。不同打印机驱动对自定义纸张支持差异很大，如果驱动拒绝该尺寸，任务可能返回 GDI 相关错误或仍按驱动默认纸张输出。
+`printerName` 通常应由调用方显式传入；如果使用 `templateId` 且请求中省略或传入空字符串，后端会尝试使用模板 `printSettings.printerName`。如果模板也没有默认打印机，则返回 `INVALID_DATA`。
+
+`options.paper` 是本次打印任务的目标纸张尺寸，不会改变模板尺寸。打印链路会先按模板自身物理尺寸渲染标签图，再应用裁剪、旋转、镜像、缩放，最后贴放到最终纸张位图。显式传入 `options.paper` 时，校准缩放不会改变纸张宽高；若未传 `options.paper`，并且模板保存了 `printSettings.paperWidthMm / paperHeightMm`，后端会优先使用模板默认纸张；如果两者都没有，后端按旋转/缩放后的标签外接尺寸推导纸张。
+
+`options.dpi` 是本次打印渲染 DPI。显式传入时优先使用请求值；未传时优先使用模板 `printSettings.dpi`；仍未设置时读取目标打印机能力中的 DPI；最后才回退模板 `size.dpi`。建议在模板编辑器中绑定默认打印机和纸张，让 300dpi 标签机从模板开始就按 300dpi 渲染，避免最终 GDI 阶段放大 203dpi 位图导致边缘变糊。
+
+创建打印 DC 前会通过 `OpenPrinterW` 和 `DocumentPropertiesW` 读取驱动默认 `DEVMODE`，再设置自定义纸张宽高和方向，单位由毫米换算为 Windows 要求的 0.1mm，并交给驱动合并校验。GDI 绘制时会读取打印机 `LOGPIXELSX / LOGPIXELSY`，按最终纸张物理尺寸换算目标设备像素，并从驱动声明的可打印原点绘制，避免模板 DPI 和打印机 DPI 不一致导致压缩或拉伸。不同打印机驱动对自定义纸张支持差异很大，如果驱动拒绝该尺寸，任务可能返回 GDI 相关错误或仍按驱动默认纸张输出。
 
 ## GET /print/jobs/{jobId}
 
