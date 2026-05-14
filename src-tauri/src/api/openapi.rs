@@ -894,13 +894,13 @@ fn schemas() -> Value {
         },
         "LabelComponent": {
             "type": "object",
-            "description": "结构化组件。当前 OpenAPI 使用宽松 object 描述，详细字段以 docs/template-schema.md 为准。",
+            "description": "结构化组件。当前运行时支持 text、qrcode、barcode、rect；table 处于设计阶段，详细字段以 docs/template-schema.md 为准。",
             "required": ["id", "type", "xMm", "yMm", "widthMm", "heightMm"],
             "properties": {
                 "id": { "type": "string" },
                 "type": {
                     "type": "string",
-                    "enum": ["text", "qrcode", "barcode", "rect", "table"]
+                    "enum": ["text", "qrcode", "barcode", "rect"]
                 },
                 "name": { "type": "string" },
                 "xMm": { "type": "number" },

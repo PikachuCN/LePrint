@@ -18,6 +18,8 @@ http://127.0.0.1:17888/api/v1/openapi.json
 
 该描述覆盖当前已实现的健康检查、服务信息、URL Scheme、打印机、模板、预览、打印任务、历史、校准、AI 模板生成和 WebSocket 事件入口。模板组件的完整设计约束仍以 `docs/template-schema.md` 为准。
 
+当前 OpenAPI 只暴露运行时已支持的结构化组件类型：`text`、`qrcode`、`barcode`、`rect`。`table` 表格组件已经完成设计，但尚未接入运行时 schema、预览和打印链路，第三方系统暂时不要在模板 CRUD 或打印请求里提交 `type: "table"`。
+
 ## JS SDK 示例
 
 ```js

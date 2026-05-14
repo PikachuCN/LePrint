@@ -70,7 +70,7 @@ px = mm / 25.4 * dpi
 
 ## 当前支持的组件
 
-当前 Rust Schema 已支持 `text`、`qrcode`、`barcode`、`rect`，后续会继续补充图片、线条和 HTML 片段。
+当前 Rust Schema 已支持 `text`、`qrcode`、`barcode`、`rect`。`table` 已完成下一阶段设计，尚未接入运行时 schema；图片、线条和 HTML 片段会在后续继续补充。
 
 所有结构化组件都支持以下通用字段：
 
@@ -251,9 +251,11 @@ px = mm / 25.4 * dpi
 }
 ```
 
-### table 设计草案
+### table 设计
 
-`table` 是下一阶段计划组件，本轮只定义设计，不接入运行时 schema。第一版推荐用于绑定数组行数据：
+`table` 是下一阶段计划组件，本轮只定义设计，不接入运行时 schema。第一版表格只做标签内的“有限行表格”，用于快递明细、资产配件列表、盘点清单等短列表；它不是分页报表引擎。
+
+推荐组件结构如下：
 
 ```json
 {
@@ -265,22 +267,38 @@ px = mm / 25.4 * dpi
   "heightMm": 16,
   "binding": "items",
   "rowHeightMm": 4,
+  "maxRows": 3,
+  "emptyText": "无明细",
+  "overflow": "clip",
   "header": {
     "visible": true,
-    "heightMm": 4
+    "heightMm": 4,
+    "background": "#f2f3f5",
+    "style": {
+      "fontSizePt": 7,
+      "bold": true,
+      "align": "center",
+      "verticalAlign": "middle"
+    }
   },
   "columns": [
     {
       "id": "name",
       "title": "名称",
       "binding": "name",
-      "widthMm": 24
+      "widthMm": 24,
+      "style": {
+        "align": "left"
+      }
     },
     {
       "id": "qty",
       "title": "数量",
       "binding": "qty",
-      "widthMm": 10
+      "widthMm": 10,
+      "style": {
+        "align": "right"
+      }
     }
   ],
   "style": {
@@ -293,7 +311,277 @@ px = mm / 25.4 * dpi
 }
 ```
 
-`binding` 指向数据对象里的数组字段，例如 `items`。列绑定以当前行对象为上下文；需要引用根对象时使用 `$.assetCode`，行号使用 `index`。第一版表格只渲染组件高度内能容纳的行，不自动分页；批量打印仍由打印任务数据数组负责。
+#### table 字段
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `binding` | string | 指向数据对象里的数组字段，例如 `items`、`packages`、`order.lines` |
+| `rowHeightMm` | number | 数据行高度，单位毫米，必须大于 `0` |
+| `maxRows` | number | 可选，最多渲染的数据行数量；未设置时按组件高度自动计算 |
+| `emptyText` | string | 数据为空或绑定结果不是数组时显示的占位文本 |
+| `overflow` | `clip` \| `shrink` | 超出可容纳行数时的处理策略；第一版默认 `clip` |
+| `header` | object | 表头配置 |
+| `columns` | array | 列定义，至少 1 列 |
+| `style` | object | 表格外框、网格线和默认单元格样式 |
+
+默认值建议：
+
+- `rowHeightMm`：`4`
+- `maxRows`：不设置，由组件高度自动计算
+- `emptyText`：`无数据`
+- `overflow`：`clip`
+- `header.visible`：`true`
+- `header.heightMm`：沿用 `rowHeightMm`
+- `style.border.widthPx`：`0`
+- `style.grid.widthPx`：`1`
+- `style.cellPaddingMm`：`0.6`
+
+#### header 字段
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `visible` | boolean | 是否显示表头，默认 `true` |
+| `heightMm` | number | 表头高度，默认等于 `rowHeightMm` |
+| `background` | string | 表头背景色 |
+| `style` | object | 表头文字样式，字段沿用文本组件的字体、粗体、对齐、垂直对齐、颜色 |
+
+#### columns 字段
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | string | 列唯一标识，不能为空 |
+| `title` | string | 表头标题，支持 `{{变量}}`，变量上下文为根数据对象 |
+| `binding` | string | 单元格字段绑定，默认相对当前行对象解析 |
+| `text` | string | 单元格模板文本；未设置 `binding` 时使用，支持 `{{变量}}` |
+| `widthMm` | number | 列宽，单位毫米；所有列宽总和应小于或等于表格宽度 |
+| `style` | object | 当前列数据单元格样式，字段沿用文本组件样式的安全子集 |
+
+列样式第一版支持：
+
+- `fontSizePt`
+- `minFontSizePt`
+- `maxFontSizePt`
+- `autoFit`
+- `bold`
+- `italic`
+- `multiline`
+- `lineHeight`
+- `align`
+- `verticalAlign`
+- `color`
+- `background`
+
+#### style 字段
+
+```json
+{
+  "border": {
+    "widthPx": 1,
+    "color": "#000",
+    "style": "solid"
+  },
+  "grid": {
+    "widthPx": 1,
+    "color": "#000",
+    "style": "solid"
+  },
+  "cellPaddingMm": 0.8,
+  "background": "#ffffff",
+  "cellStyle": {
+    "fontSizePt": 7,
+    "align": "left",
+    "verticalAlign": "middle",
+    "multiline": false,
+    "autoFit": true
+  }
+}
+```
+
+`border` 表示表格外框；`grid` 表示内部横线和竖线；`cellPaddingMm` 同时作用于左右和上下内边距。`cellStyle` 是所有数据单元格的默认样式，列级 `style` 可以覆盖它。
+
+#### table 校验规则
+
+表格接入运行时 schema 后，保存模板时必须校验：
+
+- `binding` 不能为空，只允许点路径语法，例如 `items`、`order.lines`。
+- `rowHeightMm` 必须大于 `0`，且不能大于表格组件高度。
+- `maxRows` 如果存在，必须是大于 `0` 的整数。
+- `header.heightMm` 必须大于或等于 `0`；显示表头时，`header.heightMm + rowHeightMm` 不能超过表格高度。
+- `columns` 至少包含 1 列，列 `id` 在当前表格内唯一。
+- 每列 `widthMm` 必须大于 `0`；第一版不支持自动列宽。
+- 所有列宽总和不能大于表格 `widthMm`。允许小于表格宽度，剩余空间留白，不自动拉伸列宽。
+- `overflow` 第一版只允许 `clip`；如果提交 `shrink`，可以返回 `INVALID_TEMPLATE` 或显式降级为 `clip`，但必须在 API 响应或日志中可诊断。
+- 单元格 `text` 和 `binding` 同时存在时，优先使用 `text`，因为它能表达组合字段，例如 `{{name}} x {{qty}}`。
+- 表格坐标和尺寸仍遵守通用组件规则，不能超出标签范围。
+
+运行期数据校验建议：
+
+- `table.binding` 解析不到字段、字段为 `null` 或不是数组时，不让整个模板失败，显示 `emptyText`。
+- 数组元素不是对象时，仍允许把当前元素作为 `value` 绑定，例如列 `binding: "value"`。
+- 单元格取值为对象或数组时，默认转成紧凑 JSON 字符串；后续可增加格式化器。
+- 超出行数的数据只裁剪显示，不影响批量打印任务继续处理下一张标签。
+
+#### 数据绑定规则
+
+表格的数据绑定分三层：
+
+1. `table.binding` 从根数据对象中解析数组，例如 `items`。
+2. `columns[].binding` 默认从当前行对象中解析，例如 `name`、`qty`、`receiver.name`。
+3. `columns[].text` 支持模板文本，例如 `第{{index}}行 {{name}}`。
+
+特殊变量：
+
+- `index`：当前行序号，从 `1` 开始。
+- `index0`：当前行序号，从 `0` 开始。
+- `$`：根数据对象。列绑定写 `$.assetCode` 时从根对象取值，而不是从当前行取值。
+
+示例数据：
+
+```json
+{
+  "assetCode": "FA-2026-0001",
+  "items": [
+    {
+      "name": "主机",
+      "qty": 1
+    },
+    {
+      "name": "电源适配器",
+      "qty": 1
+    }
+  ]
+}
+```
+
+#### 渲染规则
+
+第一版表格渲染必须进入统一链路：`table JSON + data → HTML table/div → WebView2 → BitmapOps → GDI`。
+
+HTML 结构建议使用 `div` 网格而不是原生 `<table>`，便于用毫米尺寸稳定控制列宽、行高和边框：
+
+```html
+<div class="cmp table" style="left:2mm;top:10mm;width:46mm;height:16mm;">
+  <div class="table-row table-header" style="height:4mm;">
+    <div class="table-cell" style="width:24mm;">名称</div>
+    <div class="table-cell" style="width:10mm;">数量</div>
+  </div>
+  <div class="table-row" style="height:4mm;">
+    <div class="table-cell">主机</div>
+    <div class="table-cell">1</div>
+  </div>
+</div>
+```
+
+渲染必须遵守：
+
+- 表格组件本身使用绝对定位和毫米坐标。
+- 列宽按 `widthMm` 转像素；未明确列宽的列第一版不支持。
+- 行高按 `rowHeightMm` 转像素。
+- 表头占用高度后，剩余高度用于数据行。
+- `maxRows` 和剩余高度共同决定实际渲染行数。
+- `overflow: "clip"` 时超出行直接不渲染，并在调试日志记录非敏感摘要。
+- `overflow: "shrink"` 是预留策略，第一版可以先拒绝或降级为 `clip`，不要静默改变字号造成扫码/文字不可控。
+- 单元格文本复用文本组件的变量插值、行内标记、安全转义和自动缩放逻辑。
+- 表格不得加载外部资源，不允许单元格 HTML 片段执行脚本。
+
+#### 编辑器交互设计
+
+模板编辑器下一阶段接入 `table` 时，建议提供：
+
+- 左侧组件面板新增“表格”按钮。
+- 画布中表格显示真实表头、前几行测试数据和网格线。
+- 表格组件默认尺寸建议为标签宽度的 `80%`、高度 `16mm`；如果标签高度不足，按剩余空间自动压缩到可放置范围。
+- 属性面板新增“表格”分组：绑定数组、行高、最大行数、空数据文本、溢出策略、外框、网格线、单元格内边距。
+- 属性面板新增“列”分组：列列表、添加列、删除列、上移、下移、列宽、标题、绑定字段、模板文本、对齐和字体。
+- 列列表需要显示当前列宽总和和表格宽度；超宽时在保存前给出中文错误。
+- 拖动列边界时以 `0.5mm` 为最小步进，按住 `Shift` 时吸附到 `1mm`。
+- 测试数据弹层默认示例补充 `items` 数组，便于立即预览。
+- 保存时仍由后端 schema 校验最终模板。
+
+默认新增表格建议：
+
+```json
+{
+  "id": "table_时间戳",
+  "type": "table",
+  "xMm": 2,
+  "yMm": 10,
+  "widthMm": 46,
+  "heightMm": 16,
+  "binding": "items",
+  "rowHeightMm": 4,
+  "emptyText": "无数据",
+  "overflow": "clip",
+  "header": {
+    "visible": true,
+    "heightMm": 4
+  },
+  "columns": [
+    {
+      "id": "name",
+      "title": "名称",
+      "binding": "name",
+      "widthMm": 28
+    },
+    {
+      "id": "qty",
+      "title": "数量",
+      "binding": "qty",
+      "widthMm": 14
+    }
+  ],
+  "style": {
+    "border": {
+      "widthPx": 1,
+      "color": "#000",
+      "style": "solid"
+    },
+    "grid": {
+      "widthPx": 1,
+      "color": "#000",
+      "style": "solid"
+    },
+    "cellPaddingMm": 0.6
+  }
+}
+```
+
+#### API 和 OpenAPI 暴露策略
+
+在表格运行时完全接入前：
+
+- `docs/template-schema.md` 可以保留 `table` 设计。
+- `docs/api.md` 必须明确 `table` 不能提交到当前模板 CRUD 或打印接口。
+- OpenAPI 的 `LabelComponent.type.enum` 不应包含 `table`，避免第三方系统误判为当前版本可用。
+
+正式接入表格后，再同步修改：
+
+- Rust serde schema 和 validator。
+- TypeScript 类型与模板编辑器。
+- OpenAPI `LabelComponent.type.enum`。
+- `docs/api.md` 的模板示例、预览示例和错误码说明。
+- Demo 测试数据和接入说明。
+
+#### 后端实现步骤
+
+下一阶段实现建议按以下顺序拆提交：
+
+1. 扩展 Rust `LabelComponent::Table`、`TableComponent`、`TableColumn`、`TableStyle`、`TableHeader` schema。
+2. 扩展 TypeScript 模板类型和编辑器 `ComponentType`。
+3. 在 validator 中校验表格宽高、行高、列数量、列宽总和、绑定字段和溢出策略。
+4. 在 `HtmlBuilder` 中实现表格 HTML 生成，并复用文本单元格样式函数。
+5. 在 GDI 结构化兜底渲染中绘制表格外框、网格线和纯文本单元格。
+6. 在模板编辑器中新增表格组件、属性面板和画布真实预览。
+7. 在 `docs/api.md`、OpenAPI 和 Demo 数据中补充表格示例。
+
+#### 验收场景
+
+- 模板中加入 `items` 表格，测试数据包含 2 行时，预览和打印都显示 2 行。
+- 数据为空数组时显示 `emptyText`。
+- 数据超过可容纳行数时，第一版只显示可容纳行，不挤压表格高度。
+- 列宽总和超过表格宽度时保存失败，返回 `INVALID_TEMPLATE`。
+- 单元格写 `{{$.assetCode}}-{{index}}-{{name}}` 时能正确取根对象、行号和当前行字段。
+- 表格外框和内部网格线在预览 PNG 与打印结果中一致。
 
 ## 校验规则
 
