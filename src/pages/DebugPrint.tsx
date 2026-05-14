@@ -74,6 +74,7 @@ export function DebugPrint() {
   const calibrationLoadKeyRef = useRef('');
   const capabilitiesLoadingRef = useRef(false);
   const previewRequestKeyRef = useRef('');
+  const appliedTemplateDefaultsRef = useRef('');
 
   const customPaper = useMemo<PrinterPaper>(
     () => ({
@@ -195,9 +196,12 @@ export function DebugPrint() {
     if (!selectedTemplate) {
       return;
     }
+    if (appliedTemplateDefaultsRef.current === selectedTemplate.id) {
+      return;
+    }
+    appliedTemplateDefaultsRef.current = selectedTemplate.id;
     applyTemplatePrintSettings(selectedTemplate);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 切换模板时只应用一次模板默认打印设置，后续手动校准修改不应被模板对象刷新覆盖。
-  }, [selectedTemplateId]);
+  }, [selectedTemplate]);
 
   useEffect(() => {
     if (!isCustomPaper) {
@@ -319,7 +323,13 @@ export function DebugPrint() {
     try {
       const response = await getCalibration(printerName, paperKey, dpi);
       if (calibrationLoadKeyRef.current === requestKey) {
-        setCalibration((current) => (calibrationEquals(current, response) ? current : response));
+        setCalibration((current) => {
+          const next = {
+            ...response,
+            ...templateCalibrationDefaults(selectedTemplate),
+          };
+          return calibrationEquals(current, next) ? current : next;
+        });
       }
     } catch {
       if (calibrationLoadKeyRef.current !== requestKey) {
@@ -606,7 +616,10 @@ export function DebugPrint() {
                 value={selectedTemplateId || undefined}
                 placeholder="选择模板"
                 loading={loadingTemplates}
-                onChange={(value) => setSelectedTemplateId(String(value))}
+                onChange={(value) => {
+                  appliedTemplateDefaultsRef.current = '';
+                  setSelectedTemplateId(String(value));
+                }}
               >
                 {templates.map((template) => (
                   <Select.Option key={template.id} value={template.id}>
