@@ -53,10 +53,22 @@ pub fn render_template_bitmap(
     data: &Value,
     debug_grid: bool,
 ) -> Result<Bitmap, String> {
-    let html = crate::render::html_builder::build_label_html(template, data, debug_grid)?;
-    let width_px = mm_to_px(template.size.width_mm, template.size.dpi);
-    let height_px = mm_to_px(template.size.height_mm, template.size.dpi);
-    capture_html_bitmap(app_handle, html, width_px, height_px, template.size.dpi)
+    render_template_bitmap_with_dpi(app_handle, template, data, debug_grid, template.size.dpi)
+}
+
+pub fn render_template_bitmap_with_dpi(
+    app_handle: &tauri::AppHandle,
+    template: &LabelTemplate,
+    data: &Value,
+    debug_grid: bool,
+    dpi: u32,
+) -> Result<Bitmap, String> {
+    let mut render_template = template.clone();
+    render_template.size.dpi = dpi;
+    let html = crate::render::html_builder::build_label_html(&render_template, data, debug_grid)?;
+    let width_px = mm_to_px(render_template.size.width_mm, dpi);
+    let height_px = mm_to_px(render_template.size.height_mm, dpi);
+    capture_html_bitmap(app_handle, html, width_px, height_px, dpi)
 }
 
 fn capture_html_bitmap(

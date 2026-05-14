@@ -20,11 +20,11 @@ use crate::{
     },
     render::{
         bitmap_ops::{
-            bitmap_physical_size_mm, bitmap_to_png_bytes, place_bitmap_on_paper,
-            recommended_paper_for_template, transform_bitmap_without_paper, Bitmap, BitmapCrop,
-            BitmapPaper, BitmapTransformOptions,
+            bitmap_to_png_bytes, place_bitmap_on_paper, recommended_paper_for_template,
+            transform_bitmap_without_paper, Bitmap, BitmapCrop, BitmapPaper,
+            BitmapTransformOptions,
         },
-        webview_capture::{render_preview_bitmap, render_template_bitmap},
+        webview_capture::render_preview_bitmap,
     },
     storage::db::StoredPrintJob,
     template::schema::{LabelTemplate, TemplateMode},
@@ -248,11 +248,13 @@ fn run_print_job(
 
         let print_result = (|| {
             let render_permit = state.render_limiter.acquire();
+            let render_dpi = resolve_print_render_dpi(&backend, &request, &template);
             let bitmap = render_bitmap_for_print(
                 &state.app_handle,
                 &template,
                 data,
                 request.options.debug_grid,
+                render_dpi,
             )?;
             let mut options = bitmap_options(&request.options);
             if options.paper.is_none() && options.crop.is_none() {
@@ -264,10 +266,17 @@ fn run_print_job(
                     options.scale_y,
                 )?);
             }
+            let paper_size = options
+                .paper
+                .as_ref()
+                .map(|paper| PaperSize {
+                    width_mm: paper.width_mm,
+                    height_mm: paper.height_mm,
+                })
+                .ok_or_else(|| "未能解析最终打印纸张尺寸".to_string())?;
             let label_bitmap = transform_bitmap_without_paper(&bitmap, &options)?;
             let bitmap = place_bitmap_on_paper(&label_bitmap, &options)?;
             persist_print_bitmap(&state.temp_dir, &job_id, index, &bitmap)?;
-            let paper_size = bitmap_physical_size_mm(&bitmap);
             drop(render_permit);
             rendered_items += 1;
             update_job(
@@ -289,10 +298,7 @@ fn run_print_job(
                 document_name: format!("LabelPrintServer {job_id}"),
                 bitmap,
                 copies: request.copies.max(1),
-                paper_size: Some(PaperSize {
-                    width_mm: paper_size.width_mm,
-                    height_mm: paper_size.height_mm,
-                }),
+                paper_size: Some(paper_size),
                 debug_grid: request.options.debug_grid,
             })?;
             printed_items += 1;
@@ -525,12 +531,16 @@ fn render_bitmap_for_print(
     template: &LabelTemplate,
     data: &Value,
     debug_grid: bool,
+    render_dpi: u32,
 ) -> Result<Bitmap, String> {
-    let bitmap = render_template_bitmap(app_handle, template, data, debug_grid)?;
+    let bitmap = crate::render::webview_capture::render_template_bitmap_with_dpi(
+        app_handle, template, data, debug_grid, render_dpi,
+    )?;
     let whiteness = bitmap_whiteness(&bitmap);
     tracing::info!(
-        "打印渲染位图：模板 {}，尺寸 {}x{}px，近似白度 {:.2}%",
+        "打印渲染位图：模板 {}，DPI {}，尺寸 {}x{}px，近似白度 {:.2}%",
         template.id,
+        render_dpi,
         bitmap.width_px,
         bitmap.height_px,
         whiteness * 100.0
@@ -540,10 +550,25 @@ fn render_bitmap_for_print(
             "WebView2 打印渲染结果近似全白，改用 Rust GDI 结构化渲染兜底：模板 {}",
             template.id
         );
-        return render_preview_bitmap(template, data, debug_grid);
+        let mut fallback_template = template.clone();
+        fallback_template.size.dpi = render_dpi;
+        return render_preview_bitmap(&fallback_template, data, debug_grid);
     }
 
     Ok(bitmap)
+}
+
+fn resolve_print_render_dpi(
+    backend: &WindowsPrinterBackend,
+    request: &CreatePrintJobRequest,
+    template: &LabelTemplate,
+) -> u32 {
+    request.options.dpi.unwrap_or_else(|| {
+        backend
+            .get_capabilities(&request.printer_name)
+            .map(|capabilities| capabilities.dpi.x.min(capabilities.dpi.y).max(1))
+            .unwrap_or(template.size.dpi)
+    })
 }
 
 fn persist_print_bitmap(

@@ -28,7 +28,7 @@ Template/Data → HTML → WebView2 隐藏渲染 → Bitmap 位图 → 旋转/�
 
 模板尺寸和纸张尺寸必须分离。模板负责生成源标签位图，`options.paper` 负责生成最终输出纸张位图。当前 BitmapOps 的处理顺序是：
 
-1. 按模板 `size.widthMm / size.heightMm / size.dpi` 渲染源标签位图。
+1. 预览按模板 `size.widthMm / size.heightMm / size.dpi` 渲染源标签位图；真实打印优先按 `options.dpi` 渲染，未指定时读取目标打印机 DPI，最后才回退模板 DPI。这样 203dpi 模板打印到 300dpi 标签机时，会直接生成 300dpi 位图，避免最终 GDI 阶段把 203dpi 位图放大导致文字、二维码和条码边缘变糊。
 2. 对源标签位图执行 `crop`、`mirrorX`、`mirrorY`、`rotation`、`scaleX`、`scaleY`。
 3. 如果请求包含 `options.paper`，按纸张毫米尺寸和 DPI 创建固定大小的白底纸张位图；如果未传纸张，则按旋转/缩放后的标签外接尺寸自动推导最终纸张。
 4. 按 `offsetXmm / offsetYmm` 把处理后的标签图贴放到纸张位图。
@@ -53,15 +53,41 @@ Template/Data → HTML → WebView2 隐藏渲染 → Bitmap 位图 → 旋转/�
 8. 对每份副本调用 `StartPage`。
 9. 打印任务会把实际送入打印机的最终纸张 PNG 保存到 `%TEMP%/LabelPrintServer/print-*.png`，用于对照“预览正常但打印异常”的场景。
 10. 若 WebView2 捕获出来的结构化模板位图近似全白，后端会自动改用 Rust GDI 结构化渲染器重新生成源标签位图，避免隐藏 WebView2 打印任务偶发捕获白图。
-11. 从打印 DC 读取 `LOGPIXELSX / LOGPIXELSY`，按最终位图的物理毫米尺寸换算目标设备像素。模板 DPI 和打印机 DPI 不一致时，物理尺寸仍保持不变。
-12. 在 Rust 侧先用最近邻方式把最终纸张位图缩放到目标设备像素，再把 RGBA 合成到白底并转换为 32 位 BGRA DIBSection。alpha 通道不参与打印，避免驱动把透明或半透明像素解释为空白。
-13. 后端使用 `WINSPOOL` 创建设备 DC，把最终纸张位图转换为 32 位 top-down BGRA DIB，再从打印 DC 原点使用 `StretchDIBits` 以 1:1 设备像素写入打印机。打印 DC 的原点通常已经是驱动处理后的可打印区域原点，因此不额外叠加 `PHYSICALOFFSETX / PHYSICALOFFSETY`，避免图像被推到纸外。这里的提交方式参考了同机可正常打印的 `copy` 项目实现。
-14. 自定义纸张的 `DEVMODE` 固定使用 `DMORIENT_PORTRAIT`，只声明最终纸张宽高；内容旋转统一由 BitmapOps 完成，避免驱动横向模式再次旋转坐标系而抵消标签旋转。
-15. 如果驱动报告的 `PHYSICALWIDTH / PHYSICALHEIGHT` 小于目标位图，后端只记录警告并继续绘制，不在 `StartPage` 之后提前返回错误，避免驱动纸张信息不准确时直接输出白纸。
-16. 为了兼容会忽略 DIB 位图但能正常绘制 GDI 基础图形的标签机驱动，后端会把目标设备像素图阈值化为黑白 run，并使用 `MoveToEx / LineTo` 叠加绘制黑色线段。这个兜底路径和 GDI 自检页使用同类基础图元，牺牲灰度，但适合标签、二维码、条码和文字。
-17. 打印前会记录非敏感诊断信息，包括源位图像素、源 DPI、目标设备像素、打印机 DPI、可打印区域、物理纸张像素、最终位图近似白度和黑色 run 数，用于区分“渲染白图”和“GDI 提交失败”。调试网格开启时，GDI 位图打印页会额外绘制基础 GDI 诊断边框，用于判断打印 DC 坐标和驱动裁剪是否正常。
-18. 页面绘制全部成功后调用 `EndPage` 和 `EndDoc` 完成任务；如果 `StartPage` 后的绘制或提交失败，必须调用 `AbortDoc`，避免把只有几十或一百多字节的空错误任务提交到 Windows 打印队列。
-19. 通过 WebSocket 推送 `queued`、`rendering`、`spooling`、`printing`、`completed`、`failed` 或 `cancelled`。
+11. 从打印 DC 读取 `LOGPIXELSX / LOGPIXELSY`，按最终位图的物理毫米尺寸换算目标设备像素。正常情况下，打印渲染 DPI 已经等于目标打印机 DPI，GDI 阶段接近 1:1 提交；若驱动实际 DPI 与接口指定 DPI 不一致，物理尺寸仍保持不变。
+12. 若 DPI 换算后的目标设备像素比驱动报告的物理纸张尺寸只多出少量舍入误差，当前阈值为 `4px`，会自动收敛到驱动物理纸张尺寸，避免 `80x40mm @203dpi` 输出到 `300dpi` 标签机时出现 `473px` 高度超过驱动 `472px` 纸张高度这类 1 像素溢出，导致 Windows 队列把作业标记为错误。
+13. 在 Rust 侧先用最近邻方式把最终纸张位图缩放到目标设备像素，再把 RGBA 合成到白底并转换为 32 位 BGRA DIBSection。alpha 通道不参与打印，避免驱动把透明或半透明像素解释为空白。
+14. 后端使用 `WINSPOOL` 创建设备 DC，把最终纸张位图转换为 32 位 top-down BGRA DIB，再从打印 DC 原点使用 `StretchDIBits` 以 1:1 设备像素写入打印机。打印 DC 的原点通常已经是驱动处理后的可打印区域原点，因此不额外叠加 `PHYSICALOFFSETX / PHYSICALOFFSETY`，避免图像被推到纸外。这里的提交方式参考了同机可正常打印的 `copy` 项目实现。
+15. 自定义纸张的 `DEVMODE` 固定使用 `DMORIENT_PORTRAIT`，只声明最终纸张宽高；内容旋转统一由 BitmapOps 完成，避免驱动横向模式再次旋转坐标系而抵消标签旋转。
+16. 如果驱动报告的 `PHYSICALWIDTH / PHYSICALHEIGHT` 明显小于目标位图，后端只记录警告并继续绘制，不在 `StartPage` 之后提前返回错误，避免驱动纸张信息不准确时直接输出白纸。
+17. 为了兼容会忽略 DIB 位图但能正常绘制 GDI 基础图形的标签机驱动，后端会把目标设备像素图阈值化为黑白 run，并使用 `MoveToEx / LineTo` 叠加绘制黑色线段。这个兜底路径和 GDI 自检页使用同类基础图元，牺牲灰度，但适合标签、二维码、条码和文字。
+18. 打印前会记录非敏感诊断信息，包括源位图像素、源 DPI、目标设备像素、打印机 DPI、可打印区域、物理纸张像素、最终位图近似白度和黑色 run 数，用于区分“渲染白图”和“GDI 提交失败”。调试网格开启时，GDI 位图打印页会额外绘制基础 GDI 诊断边框，用于判断打印 DC 坐标和驱动裁剪是否正常。
+19. 页面绘制全部成功后调用 `EndPage` 和 `EndDoc` 完成任务；如果 `StartPage` 后的绘制或提交失败，必须调用 `AbortDoc`，避免把只有几十或一百多字节的空错误任务提交到 Windows 打印队列。
+20. GDI 提交阶段使用进程内全局互斥锁串行化，同一时间只允许一个任务进入 `StartDoc` 到 `EndDoc`。`EndDoc` 成功后会等待短暂设备冷却时间，当前为 `5000ms`，因为标签机驱动可能在 Windows spooler 接收作业后仍需要时间完成物理走纸和状态清理；连续快速提交可能让后续作业进入队列错误。
+21. 通过 WebSocket 推送 `queued`、`rendering`、`spooling`、`printing`、`completed`、`failed` 或 `cancelled`。
+
+## 打印诊断日志
+
+除常规 tracing 日志外，GDI 打印路径会同步写入：
+
+```text
+%APPDATA%/LabelPrintServer/logs/print-diagnostics.log
+```
+
+该文件按行记录每次打印的 `jobId`、打印机名称、副本数、纸张尺寸、位图像素、阶段名称和 Windows API 返回信息。重点阶段包括：
+
+- `create_dc_ok` / `create_dc_failed`
+- `submit_lock_wait` / `submit_lock_acquired`
+- `start_doc_ok` / `start_doc_failed`
+- `start_page_ok` / `start_page_failed`
+- `draw_bitmap_begin`
+- `stretch_dibits_ok` / `stretch_dibits_failed`
+- `monochrome_runs_ok`
+- `end_page_ok` / `end_page_failed`
+- `end_doc_ok` / `end_doc_failed`
+- `device_cooldown_begin` / `device_cooldown_done`
+- `abort_doc_done`
+
+如果 `end_doc_ok` 已记录，但 Windows 打印队列随后显示“错误”，说明应用已经成功把作业交给 Windows spooler，问题更可能发生在驱动、端口、队列状态或设备侧。此时需要同时查看 Windows 打印队列、打印机驱动日志和 `%TEMP%/LabelPrintServer/` 中保存的打印前 PNG。
 
 渲染限流只覆盖 HTML/位图阶段，不覆盖 GDI 提交阶段。这样后续切换为隐藏 WebView2 捕获时，可以避免多个隐藏 WebView 同时抢占资源；已经生成位图的任务仍可以继续交给 Windows spooler。
 

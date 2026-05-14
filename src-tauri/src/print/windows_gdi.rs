@@ -1,6 +1,14 @@
-use std::{mem, ptr};
+use std::{
+    fs::{self, OpenOptions},
+    io::Write,
+    mem, ptr,
+    sync::{Mutex, OnceLock},
+    thread,
+    time::Duration,
+};
 
 use windows_sys::Win32::{
+    Foundation::GetLastError,
     Graphics::Gdi::{
         CreateDCW, CreateFontW, DeleteDC, DeleteObject, GetDeviceCaps, GetStockObject, LineTo,
         MoveToEx, PatBlt, Rectangle, SelectObject, SetBkMode, SetMapMode, SetTextColor,
@@ -23,19 +31,51 @@ use super::{
     paper,
 };
 
+const DEVICE_TARGET_ROUNDING_TOLERANCE_PX: i32 = 4;
+const PRINT_SUBMIT_COOLDOWN: Duration = Duration::from_millis(5000);
+
+static PRINT_SUBMIT_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+
 pub fn print_bitmap(job: PrintBitmapJob) -> Result<PrintJobResult, String> {
+    write_print_diagnostic(
+        &job,
+        "begin",
+        "开始准备 GDI 打印任务，后续阶段会记录 Windows API 返回值",
+    );
     if job.bitmap.rgba_bytes.len()
         != job.bitmap.width_px as usize * job.bitmap.height_px as usize * 4
     {
-        return Err("位图尺寸和 RGBA 数据长度不匹配".to_string());
+        let message = "位图尺寸和 RGBA 数据长度不匹配".to_string();
+        write_print_diagnostic(&job, "validate_failed", &message);
+        return Err(message);
     }
+    write_print_diagnostic(
+        &job,
+        "submit_lock_wait",
+        "等待全局 GDI 提交锁，避免连续作业压垮标签机驱动队列",
+    );
+    let _submit_guard = PRINT_SUBMIT_LOCK
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .expect("打印提交锁已损坏");
+    write_print_diagnostic(&job, "submit_lock_acquired", "已进入串行 GDI 提交区间");
 
     let printer_name = to_wide(&job.printer_name);
-    let mut devmode = job
+    let mut devmode = match job
         .paper_size
         .as_ref()
         .map(|paper_size| custom_paper_devmode(&printer_name, paper_size))
-        .transpose()?;
+        .transpose()
+    {
+        Ok(value) => {
+            write_print_diagnostic(&job, "devmode_ok", "打印机 DEVMODE 已准备完成");
+            value
+        }
+        Err(error) => {
+            write_print_diagnostic(&job, "devmode_failed", &error);
+            return Err(error);
+        }
+    };
     let devmode_ptr = devmode
         .as_mut()
         .map(|value| value.as_mut_ptr().cast::<DEVMODEW>())
@@ -50,12 +90,32 @@ pub fn print_bitmap(job: PrintBitmapJob) -> Result<PrintJobResult, String> {
         )
     };
     if hdc.is_null() {
-        return Err(format!("GDI 创建设备上下文失败：{}", job.printer_name));
+        let error_code = last_error_code();
+        let message = format!(
+            "GDI 创建设备上下文失败：{}，Windows 错误码：{}",
+            job.printer_name, error_code
+        );
+        write_print_diagnostic(&job, "create_dc_failed", &message);
+        return Err(message);
     }
+    write_print_diagnostic(&job, "create_dc_ok", "打印 DC 创建成功");
 
     let result = unsafe { print_bitmap_with_hdc(hdc, &job) };
     unsafe {
         DeleteDC(hdc);
+    }
+    write_print_diagnostic(&job, "delete_dc", "打印 DC 已释放");
+    if result.is_ok() {
+        write_print_diagnostic(
+            &job,
+            "device_cooldown_begin",
+            &format!(
+                "EndDoc 只代表作业已交给 Windows 队列，等待 {}ms 给标签机驱动完成上一张处理",
+                PRINT_SUBMIT_COOLDOWN.as_millis()
+            ),
+        );
+        thread::sleep(PRINT_SUBMIT_COOLDOWN);
+        write_print_diagnostic(&job, "device_cooldown_done", "设备冷却等待完成");
     }
 
     result.map(|_| PrintJobResult {
@@ -123,22 +183,44 @@ unsafe fn print_bitmap_with_hdc(
         fwType: 0,
     };
 
+    write_print_diagnostic(job, "start_doc_begin", "调用 StartDocW");
     let start_doc = StartDocW(hdc, &doc_info);
     if start_doc <= 0 {
-        return Err("GDI StartDoc 失败".to_string());
+        let error_code = last_error_code();
+        let message = format!("GDI StartDoc 失败，Windows 错误码：{error_code}");
+        write_print_diagnostic(job, "start_doc_failed", &message);
+        return Err(message);
     }
+    write_print_diagnostic(
+        job,
+        "start_doc_ok",
+        &format!("StartDocW 返回系统作业编号：{start_doc}"),
+    );
 
     let print_result = (|| {
         let copies = job.copies.max(1);
-        for _ in 0..copies {
+        for copy_index in 0..copies {
+            write_print_diagnostic(
+                job,
+                "start_page_begin",
+                &format!("开始第 {} 份副本", copy_index + 1),
+            );
             if StartPage(hdc) <= 0 {
-                return Err("GDI StartPage 失败".to_string());
+                let error_code = last_error_code();
+                let message = format!("GDI StartPage 失败，Windows 错误码：{error_code}");
+                write_print_diagnostic(job, "start_page_failed", &message);
+                return Err(message);
             }
+            write_print_diagnostic(job, "start_page_ok", "StartPage 成功");
 
             draw_bitmap(hdc, job)?;
             if EndPage(hdc) <= 0 {
-                return Err("GDI EndPage 失败".to_string());
+                let error_code = last_error_code();
+                let message = format!("GDI EndPage 失败，Windows 错误码：{error_code}");
+                write_print_diagnostic(job, "end_page_failed", &message);
+                return Err(message);
             }
+            write_print_diagnostic(job, "end_page_ok", "EndPage 成功");
         }
 
         Ok(())
@@ -146,15 +228,30 @@ unsafe fn print_bitmap_with_hdc(
 
     match print_result {
         Ok(()) => {
+            write_print_diagnostic(job, "end_doc_begin", "调用 EndDoc");
             if EndDoc(hdc) <= 0 {
-                return Err("GDI EndDoc 失败".to_string());
+                let error_code = last_error_code();
+                let message = format!("GDI EndDoc 失败，Windows 错误码：{error_code}");
+                write_print_diagnostic(job, "end_doc_failed", &message);
+                return Err(message);
             }
+            write_print_diagnostic(
+                job,
+                "end_doc_ok",
+                "EndDoc 成功，任务已交给 Windows 打印队列",
+            );
             Ok(())
         }
         Err(error) => {
+            write_print_diagnostic(
+                job,
+                "abort_doc_begin",
+                &format!("打印阶段失败，准备 AbortDoc：{error}"),
+            );
             unsafe {
                 AbortDoc(hdc);
             }
+            write_print_diagnostic(job, "abort_doc_done", "AbortDoc 已调用");
             Err(error)
         }
     }
@@ -290,6 +387,27 @@ fn draw_bitmap(hdc: *mut std::ffi::c_void, job: &PrintBitmapJob) -> Result<(), S
         whiteness * 100.0,
         runs.len()
     );
+    write_print_diagnostic(
+        job,
+        "draw_bitmap_begin",
+        &format!(
+            "源 {}x{}px @ {}x{}dpi，目标 {}x{}px，打印机 {}x{}dpi，可打印 {}x{}px，物理 {}x{}px，近似白度 {:.2}%，黑色 run {} 段",
+            bitmap.width_px,
+            bitmap.height_px,
+            bitmap.dpi_x,
+            bitmap.dpi_y,
+            target.width_px,
+            target.height_px,
+            metrics.dpi_x,
+            metrics.dpi_y,
+            metrics.printable_width_px,
+            metrics.printable_height_px,
+            metrics.physical_width_px,
+            metrics.physical_height_px,
+            whiteness * 100.0,
+            runs.len()
+        ),
+    );
 
     unsafe {
         PatBlt(hdc, 0, 0, target.width_px, target.height_px, WHITENESS);
@@ -314,16 +432,68 @@ fn draw_bitmap(hdc: *mut std::ffi::c_void, job: &PrintBitmapJob) -> Result<(), S
     };
 
     if lines <= 0 {
+        let error_code = last_error_code();
         tracing::warn!("GDI StretchDIBits 返回失败，继续使用基础 GDI 黑白线条绘制");
+        write_print_diagnostic(
+            job,
+            "stretch_dibits_failed",
+            &format!("StretchDIBits 返回 {lines}，Windows 错误码：{error_code}，继续黑白线条兜底"),
+        );
     } else {
         tracing::info!("GDI StretchDIBits 已提交 {lines} 行");
+        write_print_diagnostic(
+            job,
+            "stretch_dibits_ok",
+            &format!("StretchDIBits 已提交 {lines} 行"),
+        );
     }
     draw_monochrome_runs(hdc, &device_bitmap, Some(runs))?;
+    write_print_diagnostic(job, "monochrome_runs_ok", "黑白线条兜底绘制完成");
     if job.debug_grid {
         draw_diagnostic_frame(hdc, &target)?;
+        write_print_diagnostic(job, "diagnostic_frame_ok", "调试诊断框绘制完成");
     }
 
     Ok(())
+}
+
+fn last_error_code() -> u32 {
+    unsafe { GetLastError() }
+}
+
+fn write_print_diagnostic(job: &PrintBitmapJob, stage: &str, message: &str) {
+    if let Some(logs_dir) = print_diagnostic_logs_dir() {
+        let _ = fs::create_dir_all(&logs_dir);
+        let path = logs_dir.join("print-diagnostics.log");
+        if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
+            let paper = job
+                .paper_size
+                .as_ref()
+                .map(|value| format!("{:.2}x{:.2}mm", value.width_mm, value.height_mm))
+                .unwrap_or_else(|| "未指定".to_string());
+            let _ = writeln!(
+                file,
+                "{}\tstage={}\tjobId={}\tprinter={}\tcopies={}\tpaper={}\tbitmap={}x{}px@{}x{}dpi\t{}",
+                chrono::Utc::now().to_rfc3339(),
+                stage,
+                job.job_id,
+                job.printer_name,
+                job.copies,
+                paper,
+                job.bitmap.width_px,
+                job.bitmap.height_px,
+                job.bitmap.dpi_x,
+                job.bitmap.dpi_y,
+                message
+            );
+        }
+    }
+}
+
+fn print_diagnostic_logs_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("APPDATA")
+        .map(std::path::PathBuf::from)
+        .map(|path| path.join("LabelPrintServer").join("logs"))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -377,13 +547,23 @@ fn target_device_rect(
     metrics: &DeviceMetrics,
     bitmap: &crate::render::bitmap_ops::Bitmap,
 ) -> Result<DeviceRect, String> {
-    let target = target_device_rect_for_dpi(
+    let mut target = target_device_rect_for_dpi(
         bitmap.width_px,
         bitmap.height_px,
         bitmap.dpi_x,
         bitmap.dpi_y,
         metrics.dpi_x,
         metrics.dpi_y,
+    );
+    target.width_px = clamp_rounding_overflow_to_physical_paper(
+        "宽度",
+        target.width_px,
+        metrics.physical_width_px,
+    );
+    target.height_px = clamp_rounding_overflow_to_physical_paper(
+        "高度",
+        target.height_px,
+        metrics.physical_height_px,
     );
 
     if target.width_px > metrics.physical_width_px || target.height_px > metrics.physical_height_px
@@ -411,6 +591,25 @@ fn target_device_rect(
     }
 
     Ok(target)
+}
+
+fn clamp_rounding_overflow_to_physical_paper(axis: &str, target_px: i32, physical_px: i32) -> i32 {
+    if physical_px <= 0 || target_px <= physical_px {
+        return target_px;
+    }
+
+    let overflow = target_px - physical_px;
+    if overflow <= DEVICE_TARGET_ROUNDING_TOLERANCE_PX {
+        tracing::warn!(
+            "目标位图{}因 DPI 换算舍入超过驱动物理纸张 {}px，已收敛到 {}px，避免标签机驱动把作业标记为错误",
+            axis,
+            overflow,
+            physical_px
+        );
+        physical_px.max(1)
+    } else {
+        target_px
+    }
 }
 
 fn target_device_rect_for_dpi(
@@ -869,6 +1068,26 @@ mod tests {
 
         assert_eq!(target.width_px, 946);
         assert_eq!(target.height_px, 473);
+    }
+
+    #[test]
+    fn target_device_rect_clamps_small_rounding_overflow_to_physical_paper() {
+        assert_eq!(
+            clamp_rounding_overflow_to_physical_paper("高度", 473, 472),
+            472
+        );
+        assert_eq!(
+            clamp_rounding_overflow_to_physical_paper("宽度", 949, 945),
+            945
+        );
+    }
+
+    #[test]
+    fn target_device_rect_keeps_large_overflow_for_diagnostics() {
+        assert_eq!(
+            clamp_rounding_overflow_to_physical_paper("高度", 520, 472),
+            520
+        );
     }
 
     #[test]
