@@ -1,15 +1,17 @@
-use std::{collections::HashSet, ffi::OsString, os::windows::ffi::OsStringExt, ptr};
+use std::{collections::HashSet, ffi::OsString, mem, os::windows::ffi::OsStringExt, ptr};
 
 use windows_sys::Win32::{
-    Foundation::POINT,
+    Foundation::{GetLastError, POINT},
     Graphics::{
         Gdi::{
             CreateDCW, DeleteDC, GetDeviceCaps, HORZRES, LOGPIXELSX, LOGPIXELSY, PHYSICALOFFSETX,
             PHYSICALOFFSETY, VERTRES,
         },
         Printing::{
-            EnumPrintersW, GetDefaultPrinterW, PRINTER_ENUM_CONNECTIONS, PRINTER_ENUM_LOCAL,
-            PRINTER_INFO_2W, PRINTER_STATUS_ERROR, PRINTER_STATUS_OFFLINE, PRINTER_STATUS_PAUSED,
+            ClosePrinter, EnumJobsW, EnumPrintersW, GetDefaultPrinterW, OpenPrinterW, SetJobW,
+            JOB_CONTROL_DELETE, JOB_INFO_1W, PRINTER_ACCESS_USE, PRINTER_DEFAULTSW,
+            PRINTER_ENUM_CONNECTIONS, PRINTER_ENUM_LOCAL, PRINTER_HANDLE, PRINTER_INFO_2W,
+            PRINTER_STATUS_ERROR, PRINTER_STATUS_OFFLINE, PRINTER_STATUS_PAUSED,
             PRINTER_STATUS_PRINTING,
         },
     },
@@ -22,6 +24,8 @@ use super::backend::{
     Dpi, PaperInfo, PrintBitmapJob, PrintJobResult, PrintJobStatus, PrintableArea, PrinterBackend,
     PrinterCapabilities, PrinterInfo, PrinterStatus,
 };
+
+const MAX_ENUM_JOBS: u32 = 1024;
 
 pub struct WindowsPrinterBackend;
 
@@ -132,6 +136,79 @@ pub fn list_printers() -> Result<Vec<PrinterInfo>, String> {
             }
         })
         .collect())
+}
+
+pub fn clear_printer_queue(printer_name: &str) -> Result<u32, String> {
+    let printer_name_wide = to_wide(printer_name);
+    let mut printer = PrinterHandle::open(&printer_name_wide)?;
+    let mut needed = 0_u32;
+    let mut returned = 0_u32;
+
+    unsafe {
+        EnumJobsW(
+            printer.raw(),
+            0,
+            MAX_ENUM_JOBS,
+            1,
+            ptr::null_mut(),
+            0,
+            &mut needed,
+            &mut returned,
+        );
+    }
+
+    if needed == 0 {
+        return Ok(0);
+    }
+
+    let mut buffer = vec![0_u8; needed as usize];
+    let ok = unsafe {
+        EnumJobsW(
+            printer.raw(),
+            0,
+            MAX_ENUM_JOBS,
+            1,
+            buffer.as_mut_ptr(),
+            needed,
+            &mut needed,
+            &mut returned,
+        )
+    };
+    if ok == 0 {
+        return Err(format!("读取打印机“{printer_name}”队列失败"));
+    }
+
+    let job_size = mem::size_of::<JOB_INFO_1W>();
+    if buffer.len() < returned as usize * job_size {
+        return Err("Windows 返回的打印队列数据长度异常".to_string());
+    }
+
+    let jobs = unsafe {
+        std::slice::from_raw_parts(buffer.as_ptr().cast::<JOB_INFO_1W>(), returned as usize)
+    };
+    let mut deleted = 0_u32;
+    let mut failures = Vec::new();
+    for job in jobs {
+        let ok = unsafe { SetJobW(printer.raw(), job.JobId, 0, ptr::null(), JOB_CONTROL_DELETE) };
+        if ok == 0 {
+            failures.push((job.JobId, unsafe { GetLastError() }));
+        } else {
+            deleted += 1;
+        }
+    }
+
+    if failures.is_empty() {
+        Ok(deleted)
+    } else {
+        Err(format!(
+            "已删除 {deleted} 个作业，但以下作业删除失败：{}",
+            failures
+                .iter()
+                .map(|(job_id, error)| format!("{job_id}(错误码 {error})"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))
+    }
 }
 
 fn default_printer_name() -> Option<String> {
@@ -385,6 +462,42 @@ fn px_to_mm(value: i32, dpi: u32) -> f64 {
 
 fn paper_size_key(width_mm: f64, height_mm: f64) -> String {
     format!("{}x{}", format_mm(width_mm), format_mm(height_mm))
+}
+
+struct PrinterHandle {
+    handle: PRINTER_HANDLE,
+}
+
+impl PrinterHandle {
+    fn open(printer_name: &[u16]) -> Result<Self, String> {
+        let defaults = PRINTER_DEFAULTSW {
+            DesiredAccess: PRINTER_ACCESS_USE,
+            ..PRINTER_DEFAULTSW::default()
+        };
+        let mut handle = PRINTER_HANDLE::default();
+        let opened = unsafe { OpenPrinterW(printer_name.as_ptr(), &mut handle, &defaults) };
+        if opened == 0 || handle.Value.is_null() {
+            return Err(
+                "打开打印机失败，请检查打印机名称、队列权限或 Windows 打印服务状态".to_string(),
+            );
+        }
+
+        Ok(Self { handle })
+    }
+
+    fn raw(&mut self) -> PRINTER_HANDLE {
+        self.handle
+    }
+}
+
+impl Drop for PrinterHandle {
+    fn drop(&mut self) {
+        if !self.handle.Value.is_null() {
+            unsafe {
+                ClosePrinter(self.handle);
+            }
+        }
+    }
 }
 
 fn format_mm(value: f64) -> String {

@@ -5,6 +5,7 @@ import {
   Input,
   InputNumber,
   Message,
+  Modal,
   Select,
   Space,
   Switch,
@@ -15,6 +16,7 @@ import { IconDownload, IconPrinter, IconRefresh, IconSave } from '@arco-design/w
 import type { CSSProperties } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  clearPrinterQueue,
   createPrintJob,
   exportRenderedPng,
   getCalibration,
@@ -41,6 +43,7 @@ import type {
   PrinterCapabilities,
   PrinterInfo,
   PrinterPaper,
+  PrintSubmitMode,
   TemplatePreviewRequest,
 } from '../api/types';
 
@@ -60,6 +63,8 @@ export function DebugPrint() {
   const [savingCalibration, setSavingCalibration] = useState(false);
   const [printingCalibration, setPrintingCalibration] = useState(false);
   const [printingSelfTest, setPrintingSelfTest] = useState(false);
+  const [clearingQueue, setClearingQueue] = useState(false);
+  const [submitMode, setSubmitMode] = useState<PrintSubmitMode>('compatibility');
   const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [printers, setPrinters] = useState<PrinterInfo[]>([]);
   const [templates, setTemplates] = useState<LabelTemplate[]>([]);
@@ -86,6 +91,7 @@ export function DebugPrint() {
     [customPaperName, customPaperSize],
   );
   const selectedTemplate = templates.find((template) => template.id === selectedTemplateId);
+  const selectedPrinter = printers.find((printer) => printer.name === calibration.printerName);
   const templatePaper = useMemo<PrinterPaper | null>(() => {
     const settings = selectedTemplate?.printSettings;
     if (!settings?.paperWidthMm || !settings.paperHeightMm) {
@@ -544,6 +550,11 @@ export function DebugPrint() {
       Message.warning('请先选择模板');
       return;
     }
+    const printerError = printerBlockedMessage(selectedPrinter);
+    if (printerError) {
+      Message.error(printerError);
+      return;
+    }
 
     setPrintingCalibration(true);
     try {
@@ -572,6 +583,7 @@ export function DebugPrint() {
           scaleY: calibration.scaleY,
           offsetXmm: calibration.offsetXmm,
           offsetYmm: calibration.offsetYmm,
+          submitMode,
         },
       });
       Message.success(`校准页已提交打印任务：${job.jobId}`);
@@ -603,6 +615,33 @@ export function DebugPrint() {
     } finally {
       setPrintingSelfTest(false);
     }
+  }
+
+  async function handleClearQueue() {
+    if (!calibration.printerName.trim()) {
+      Message.warning('请先选择打印机');
+      return;
+    }
+
+    Modal.confirm({
+      title: '清空 Windows 打印队列',
+      content: `将删除打印机“${calibration.printerName}”队列中的所有等待作业。已经进入设备内部缓存的作业可能无法撤回。`,
+      okText: '清空队列',
+      cancelText: '取消',
+      okButtonProps: { status: 'danger' },
+      onOk: async () => {
+        setClearingQueue(true);
+        try {
+          const response = await clearPrinterQueue(calibration.printerName);
+          Message.success(`已请求删除 ${response.deleted} 个队列作业`);
+          await loadPrinters();
+        } catch (error) {
+          Message.error(error instanceof Error ? error.message : '清空打印队列失败');
+        } finally {
+          setClearingQueue(false);
+        }
+      },
+    });
   }
 
   return (
@@ -642,6 +681,16 @@ export function DebugPrint() {
                 ))}
               </Select>
             </Form.Item>
+            {selectedPrinter ? (
+              <Space wrap style={{ marginTop: -12, marginBottom: 12 }}>
+                <Tag color={printerStatusColor(selectedPrinter.status)}>
+                  状态：{printerStatusText(selectedPrinter.status)}
+                </Tag>
+                {printerBlockedMessage(selectedPrinter) ? (
+                  <Text type="warning">当前状态会阻止提交打印任务</Text>
+                ) : null}
+              </Space>
+            ) : null}
             <Form.Item label="纸张">
               <Select
                 value={selectedPaper.id}
@@ -779,6 +828,16 @@ export function DebugPrint() {
                 </Form.Item>
               </Grid.Col>
             </Grid.Row>
+            <Form.Item label="打印提交模式">
+              <Select
+                value={submitMode}
+                onChange={(value) => setSubmitMode(value as PrintSubmitMode)}
+              >
+                <Select.Option value="compatibility">兼容模式（位图 + 黑白线段）</Select.Option>
+                <Select.Option value="bitmapOnly">仅位图（排查线段叠加乱码）</Select.Option>
+                <Select.Option value="monochromeOnly">仅黑白线段（排查位图驱动兼容）</Select.Option>
+              </Select>
+            </Form.Item>
             <Space>
               <Switch
                 checked={calibration.mirrorX}
@@ -845,6 +904,14 @@ export function DebugPrint() {
           打印校准页
         </Button>
         <Button
+          status="warning"
+          loading={clearingQueue}
+          disabled={!calibration.printerName}
+          onClick={() => void handleClearQueue()}
+        >
+          清空队列
+        </Button>
+        <Button
           icon={<IconPrinter />}
           loading={printingSelfTest}
           onClick={() => void printSelfTestPage()}
@@ -881,6 +948,46 @@ function MetricTag({
       <Tag color={color} className="debug-metric-value">{value}</Tag>
     </div>
   );
+}
+
+function printerBlockedMessage(printer: PrinterInfo | undefined) {
+  if (!printer) {
+    return '';
+  }
+  if (printer.status === 'paused') {
+    return `打印机“${printer.name}”已暂停，请先恢复 Windows 打印队列。`;
+  }
+  if (printer.status === 'offline') {
+    return `打印机“${printer.name}”离线，请检查连接和电源。`;
+  }
+  if (printer.status === 'error') {
+    return `打印机“${printer.name}”处于错误状态，请先处理队列或设备错误。`;
+  }
+  return '';
+}
+
+function printerStatusText(status: PrinterInfo['status']) {
+  const textMap: Record<PrinterInfo['status'], string> = {
+    ready: '就绪',
+    paused: '暂停',
+    printing: '打印中',
+    offline: '离线',
+    error: '错误',
+    unknown: '未知',
+  };
+  return textMap[status];
+}
+
+function printerStatusColor(status: PrinterInfo['status']) {
+  const colorMap: Record<PrinterInfo['status'], Parameters<typeof Tag>[0]['color']> = {
+    ready: 'green',
+    paused: 'orange',
+    printing: 'arcoblue',
+    offline: 'red',
+    error: 'red',
+    unknown: 'gray',
+  };
+  return colorMap[status];
 }
 
 function createDefaultCalibration(

@@ -14,7 +14,7 @@ use crate::{
     api::{routes::ApiState, templates, websocket},
     error::{self, ErrorCode},
     print::{
-        backend::{PrintBitmapJob, PrintJobStatus, PrinterBackend},
+        backend::{PrintBitmapJob, PrintJobStatus, PrintSubmitMode, PrinterBackend, PrinterStatus},
         paper::PaperSize,
         winspool::WindowsPrinterBackend,
     },
@@ -61,6 +61,8 @@ pub struct PrintJobOptions {
     pub offset_x_mm: Option<f64>,
     pub offset_y_mm: Option<f64>,
     pub crop: Option<templates::PreviewCrop>,
+    #[serde(default)]
+    pub submit_mode: PrintSubmitMode,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -239,6 +241,37 @@ fn run_print_job(
     let mut status = PrintJobStatus::Completed;
     let mut error_json = None;
 
+    if let Err(message) = ensure_printer_ready(&backend, &request.printer_name) {
+        status = PrintJobStatus::Failed;
+        error_json = Some(json!({ "message": message }).to_string());
+        update_job(
+            &state,
+            &job_id,
+            status.clone(),
+            rendered_items,
+            printed_items,
+            error_json.clone(),
+        );
+        state
+            .database
+            .insert_print_job(&StoredPrintJob {
+                id: job_id.clone(),
+                printer_name: request.printer_name.clone(),
+                status,
+                total_items: items.len(),
+                rendered_items,
+                printed_items,
+                copies: request.copies.max(1),
+                request_json,
+                error_json,
+                created_at: created_at.clone(),
+                updated_at: Utc::now().to_rfc3339(),
+            })
+            .ok();
+        state.job_queue.remove_finished(&job_id);
+        return;
+    }
+
     update_job(
         &state,
         &job_id,
@@ -300,6 +333,7 @@ fn run_print_job(
             if state.job_queue.is_cancel_requested(&job_id) {
                 return Err("打印任务已取消".to_string());
             }
+            ensure_printer_ready(&backend, &request.printer_name)?;
 
             backend.print_bitmap(PrintBitmapJob {
                 job_id: format!("{job_id}_{index}"),
@@ -309,6 +343,7 @@ fn run_print_job(
                 copies: request.copies.max(1),
                 paper_size: Some(paper_size),
                 debug_grid: request.options.debug_grid,
+                submit_mode: request.options.submit_mode,
             })?;
             printed_items += 1;
             update_job(
@@ -369,6 +404,30 @@ fn run_print_job(
     }
 
     state.job_queue.remove_finished(&job_id);
+}
+
+fn ensure_printer_ready(backend: &WindowsPrinterBackend, printer_name: &str) -> Result<(), String> {
+    let printers = backend.list_printers()?;
+    let printer = printers
+        .iter()
+        .find(|printer| printer.name == printer_name)
+        .ok_or_else(|| format!("未找到打印机：{printer_name}"))?;
+
+    match printer.status {
+        PrinterStatus::Ready | PrinterStatus::Printing | PrinterStatus::Unknown => Ok(()),
+        PrinterStatus::Paused => Err(format!(
+            "打印机“{}”当前处于暂停状态，请先在 Windows 打印队列中恢复打印后再提交任务。",
+            printer.name
+        )),
+        PrinterStatus::Offline => Err(format!(
+            "打印机“{}”当前离线，请检查电源、USB/网络连接和 Windows 队列状态。",
+            printer.name
+        )),
+        PrinterStatus::Error => Err(format!(
+            "打印机“{}”当前处于错误状态，请先处理 Windows 打印队列或设备错误后再提交任务。",
+            printer.name
+        )),
+    }
 }
 
 pub async fn get(

@@ -2,6 +2,7 @@ import type {
   CreatePrintJobRequest,
   CreatePrintJobResponse,
   AiSettingsResponse,
+  ClearPrinterQueueResponse,
   HealthResponse,
   GenerateTemplateRequest,
   GenerateTemplateResponse,
@@ -44,6 +45,16 @@ export async function getPrinterCapabilities(printerName: string): Promise<Print
     throw new Error(`读取打印机能力失败：${response.status}`);
   }
   return response.json() as Promise<PrinterCapabilities>;
+}
+
+export async function clearPrinterQueue(printerName: string): Promise<ClearPrinterQueueResponse> {
+  const response = await fetch(`${baseUrl}/printers/${encodeURIComponent(printerName)}/queue/clear`, {
+    method: 'POST',
+  });
+  if (!response.ok) {
+    throw new Error(await responseErrorMessage(response, `清空打印队列失败：${response.status}`));
+  }
+  return response.json() as Promise<ClearPrinterQueueResponse>;
 }
 
 export async function getTemplates(): Promise<TemplateListResponse> {

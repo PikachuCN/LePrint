@@ -764,6 +764,7 @@ Content-Type: application/json
       "heightMm": 30
     },
     "dpi": 203,
+    "submitMode": "compatibility",
     "rotation": 0,
     "mirrorX": false,
     "mirrorY": false
@@ -822,7 +823,37 @@ Content-Type: application/json
 
 `options.dpi` 是本次打印渲染 DPI。显式传入时优先使用请求值；未传时优先使用模板 `printSettings.dpi`；仍未设置时读取目标打印机能力中的 DPI；最后才回退模板 `size.dpi`。建议在模板编辑器中绑定默认打印机和纸张，让 300dpi 标签机从模板开始就按 300dpi 渲染，避免最终 GDI 阶段放大 203dpi 位图导致边缘变糊。
 
+`options.submitMode` 用于排查不同标签机驱动对 GDI 位图和基础线段的兼容性，默认是 `compatibility`：
+
+- `compatibility`：先提交位图，再叠加黑白线段兜底，兼容性最好。
+- `bitmapOnly`：只提交 `StretchDIBits` 位图，适合排查线段叠加导致的局部乱码。
+- `monochromeOnly`：只绘制黑白线段，适合排查打印机驱动对 DIB 位图支持不稳定的问题。
+
+后端会在真正提交 GDI 作业前读取打印机状态。若打印机处于 `paused`、`offline` 或 `error`，任务会失败并返回中文提示，不会继续向 Windows 队列提交新作业；`ready`、`printing` 和部分驱动只能返回的 `unknown` 状态允许继续提交。
+
 创建打印 DC 前会通过 `OpenPrinterW` 和 `DocumentPropertiesW` 读取驱动默认 `DEVMODE`，再设置自定义纸张宽高和方向，单位由毫米换算为 Windows 要求的 0.1mm，并交给驱动合并校验。GDI 绘制时会读取打印机 `LOGPIXELSX / LOGPIXELSY`，按最终纸张物理尺寸换算目标设备像素，并从驱动声明的可打印原点绘制，避免模板 DPI 和打印机 DPI 不一致导致压缩或拉伸。不同打印机驱动对自定义纸张支持差异很大，如果驱动拒绝该尺寸，任务可能返回 GDI 相关错误或仍按驱动默认纸张输出。
+
+## POST /printers/{printerName}/queue/clear
+
+清空指定打印机的 Windows 打印队列。接口会枚举当前队列作业，并对每个作业调用 Windows `SetJobW(..., JOB_CONTROL_DELETE)`。已经进入打印机设备内部缓存的内容可能无法撤回。
+
+请求示例：
+
+```http
+POST /api/v1/printers/Xprinter%20XP-D35E/queue/clear HTTP/1.1
+Host: 127.0.0.1:17888
+```
+
+响应示例：
+
+```json
+{
+  "printerName": "Xprinter XP-D35E",
+  "deleted": 2
+}
+```
+
+如果当前用户没有权限、打印机队列无法打开，或部分作业被驱动拒绝删除，会返回统一错误响应。清空队列是破坏性操作，UI 必须先让用户确认。
 
 ## GET /print/jobs/{jobId}
 

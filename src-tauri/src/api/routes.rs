@@ -54,6 +54,10 @@ pub fn router(state: ApiState) -> Router {
             get(printers::capabilities),
         )
         .route(
+            "/api/v1/printers/{printerName}/queue/clear",
+            post(printers::clear_queue),
+        )
+        .route(
             "/api/v1/templates",
             get(templates::list).post(templates::create),
         )

@@ -59,6 +59,30 @@ pub enum PrinterStatus {
     Unknown,
 }
 
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum PrintSubmitMode {
+    Compatibility,
+    BitmapOnly,
+    MonochromeOnly,
+}
+
+impl PrintSubmitMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Compatibility => "compatibility",
+            Self::BitmapOnly => "bitmapOnly",
+            Self::MonochromeOnly => "monochromeOnly",
+        }
+    }
+}
+
+impl Default for PrintSubmitMode {
+    fn default() -> Self {
+        Self::Compatibility
+    }
+}
+
 pub trait PrinterBackend {
     fn list_printers(&self) -> Result<Vec<PrinterInfo>, String>;
     fn get_capabilities(&self, printer_name: &str) -> Result<PrinterCapabilities, String>;
@@ -76,6 +100,7 @@ pub struct PrintBitmapJob {
     pub copies: u32,
     pub paper_size: Option<PaperSize>,
     pub debug_grid: bool,
+    pub submit_mode: PrintSubmitMode,
 }
 
 #[derive(Debug, Clone, Serialize)]

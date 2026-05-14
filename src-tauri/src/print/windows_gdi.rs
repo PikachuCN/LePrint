@@ -27,7 +27,7 @@ use windows_sys::Win32::{
 };
 
 use super::{
-    backend::{PrintBitmapJob, PrintJobResult, PrintJobStatus},
+    backend::{PrintBitmapJob, PrintJobResult, PrintJobStatus, PrintSubmitMode},
     paper,
 };
 
@@ -157,6 +157,7 @@ pub fn print_gdi_self_test(
         copies: 1,
         paper_size: Some(paper_size),
         debug_grid: true,
+        submit_mode: PrintSubmitMode::Compatibility,
     };
 
     let result = unsafe { print_self_test_with_hdc(hdc, &job) };
@@ -371,7 +372,8 @@ fn draw_bitmap(hdc: *mut std::ffi::c_void, job: &PrintBitmapJob) -> Result<(), S
     let whiteness = bitmap_whiteness(bitmap);
     let runs = monochrome_black_runs(&device_bitmap, 210)?;
     tracing::info!(
-        "提交 GDI 位图：源 {}x{}px @ {}x{}dpi，目标 {}x{}px，打印机 {}x{}dpi，可打印 {}x{}px，物理 {}x{}px，近似白度 {:.2}%，黑色 run {} 段",
+        "提交 GDI 位图：模式 {}，源 {}x{}px @ {}x{}dpi，目标 {}x{}px，打印机 {}x{}dpi，可打印 {}x{}px，物理 {}x{}px，近似白度 {:.2}%，黑色 run {} 段",
+        job.submit_mode.as_str(),
         bitmap.width_px,
         bitmap.height_px,
         bitmap.dpi_x,
@@ -391,7 +393,8 @@ fn draw_bitmap(hdc: *mut std::ffi::c_void, job: &PrintBitmapJob) -> Result<(), S
         job,
         "draw_bitmap_begin",
         &format!(
-            "源 {}x{}px @ {}x{}dpi，目标 {}x{}px，打印机 {}x{}dpi，可打印 {}x{}px，物理 {}x{}px，近似白度 {:.2}%，黑色 run {} 段",
+            "模式 {}，源 {}x{}px @ {}x{}dpi，目标 {}x{}px，打印机 {}x{}dpi，可打印 {}x{}px，物理 {}x{}px，近似白度 {:.2}%，黑色 run {} 段",
+            job.submit_mode.as_str(),
             bitmap.width_px,
             bitmap.height_px,
             bitmap.dpi_x,
@@ -413,42 +416,74 @@ fn draw_bitmap(hdc: *mut std::ffi::c_void, job: &PrintBitmapJob) -> Result<(), S
         PatBlt(hdc, 0, 0, target.width_px, target.height_px, WHITENESS);
         SetMapMode(hdc, MM_TEXT);
     }
-    let lines = unsafe {
-        StretchDIBits(
-            hdc,
-            0,
-            0,
-            target.width_px,
-            target.height_px,
-            0,
-            0,
-            device_bitmap.width_px as i32,
-            device_bitmap.height_px as i32,
-            dib.bytes.as_ptr().cast(),
-            &bitmap_info,
-            DIB_RGB_COLORS,
-            SRCCOPY,
-        )
-    };
 
-    if lines <= 0 {
-        let error_code = last_error_code();
-        tracing::warn!("GDI StretchDIBits 返回失败，继续使用基础 GDI 黑白线条绘制");
-        write_print_diagnostic(
-            job,
-            "stretch_dibits_failed",
-            &format!("StretchDIBits 返回 {lines}，Windows 错误码：{error_code}，继续黑白线条兜底"),
-        );
+    if matches!(
+        job.submit_mode,
+        PrintSubmitMode::Compatibility | PrintSubmitMode::BitmapOnly
+    ) {
+        let lines = unsafe {
+            StretchDIBits(
+                hdc,
+                0,
+                0,
+                target.width_px,
+                target.height_px,
+                0,
+                0,
+                device_bitmap.width_px as i32,
+                device_bitmap.height_px as i32,
+                dib.bytes.as_ptr().cast(),
+                &bitmap_info,
+                DIB_RGB_COLORS,
+                SRCCOPY,
+            )
+        };
+
+        if lines <= 0 {
+            let error_code = last_error_code();
+            write_print_diagnostic(
+                job,
+                "stretch_dibits_failed",
+                &format!(
+                    "StretchDIBits 返回 {lines}，Windows 错误码：{error_code}，提交模式：{}",
+                    job.submit_mode.as_str()
+                ),
+            );
+            if matches!(job.submit_mode, PrintSubmitMode::BitmapOnly) {
+                return Err(format!(
+                    "GDI StretchDIBits 提交失败，Windows 错误码：{error_code}"
+                ));
+            }
+            tracing::warn!("GDI StretchDIBits 返回失败，继续使用基础 GDI 黑白线条绘制");
+        } else {
+            tracing::info!("GDI StretchDIBits 已提交 {lines} 行");
+            write_print_diagnostic(
+                job,
+                "stretch_dibits_ok",
+                &format!("StretchDIBits 已提交 {lines} 行"),
+            );
+        }
     } else {
-        tracing::info!("GDI StretchDIBits 已提交 {lines} 行");
         write_print_diagnostic(
             job,
-            "stretch_dibits_ok",
-            &format!("StretchDIBits 已提交 {lines} 行"),
+            "stretch_dibits_skipped",
+            "当前为仅黑白线段模式，跳过 StretchDIBits 位图提交",
         );
     }
-    draw_monochrome_runs(hdc, &device_bitmap, Some(runs))?;
-    write_print_diagnostic(job, "monochrome_runs_ok", "黑白线条兜底绘制完成");
+
+    if matches!(
+        job.submit_mode,
+        PrintSubmitMode::Compatibility | PrintSubmitMode::MonochromeOnly
+    ) {
+        draw_monochrome_runs(hdc, &device_bitmap, Some(runs))?;
+        write_print_diagnostic(job, "monochrome_runs_ok", "黑白线条绘制完成");
+    } else {
+        write_print_diagnostic(
+            job,
+            "monochrome_runs_skipped",
+            "当前为仅位图模式，跳过黑白线段绘制",
+        );
+    }
     if job.debug_grid {
         draw_diagnostic_frame(hdc, &target)?;
         write_print_diagnostic(job, "diagnostic_frame_ok", "调试诊断框绘制完成");
@@ -473,7 +508,7 @@ fn write_print_diagnostic(job: &PrintBitmapJob, stage: &str, message: &str) {
                 .unwrap_or_else(|| "未指定".to_string());
             let _ = writeln!(
                 file,
-                "{}\tstage={}\tjobId={}\tprinter={}\tcopies={}\tpaper={}\tbitmap={}x{}px@{}x{}dpi\t{}",
+                "{}\tstage={}\tjobId={}\tprinter={}\tcopies={}\tpaper={}\tbitmap={}x{}px@{}x{}dpi\tsubmitMode={}\t{}",
                 chrono::Utc::now().to_rfc3339(),
                 stage,
                 job.job_id,
@@ -484,6 +519,7 @@ fn write_print_diagnostic(job: &PrintBitmapJob, stage: &str, message: &str) {
                 job.bitmap.height_px,
                 job.bitmap.dpi_x,
                 job.bitmap.dpi_y,
+                job.submit_mode.as_str(),
                 message
             );
         }

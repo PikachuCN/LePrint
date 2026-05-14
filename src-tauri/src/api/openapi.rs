@@ -172,6 +172,25 @@ fn openapi_spec() -> Value {
                     }
                 }
             },
+            "/printers/{printerName}/queue/clear": {
+                "post": {
+                    "tags": ["打印机"],
+                    "summary": "清空指定打印机的 Windows 队列",
+                    "parameters": [
+                        { "$ref": "#/components/parameters/PrinterName" }
+                    ],
+                    "responses": {
+                        "200": {
+                            "description": "队列清理结果",
+                            "content": {
+                                "application/json": {
+                                    "schema": { "$ref": "#/components/schemas/ClearPrinterQueueResponse" }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
             "/templates": {
                 "get": {
                     "tags": ["模板"],
@@ -734,6 +753,13 @@ fn schemas() -> Value {
             "type": "string",
             "enum": ["ready", "paused", "printing", "offline", "error", "unknown"]
         },
+        "ClearPrinterQueueResponse": {
+            "type": "object",
+            "properties": {
+                "printerName": { "type": "string" },
+                "deleted": { "type": "integer" }
+            }
+        },
         "PrinterCapabilities": {
             "type": "object",
             "properties": {
@@ -1015,10 +1041,16 @@ fn schemas() -> Value {
                     "type": "object",
                     "properties": {
                         "dpi": { "type": "integer", "enum": [203, 300, 600] },
-                        "paper": { "$ref": "#/components/schemas/PrintPaper" }
+                        "paper": { "$ref": "#/components/schemas/PrintPaper" },
+                        "submitMode": { "$ref": "#/components/schemas/PrintSubmitMode" }
                     }
                 }
             ]
+        },
+        "PrintSubmitMode": {
+            "type": "string",
+            "enum": ["compatibility", "bitmapOnly", "monochromeOnly"],
+            "description": "GDI 提交模式：兼容模式、仅位图、仅黑白线段。"
         },
         "PrintPaper": {
             "type": "object",

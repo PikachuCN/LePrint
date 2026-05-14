@@ -45,25 +45,32 @@ Template/Data → HTML → WebView2 隐藏渲染 → Bitmap 位图 → 旋转/�
 
 1. `POST /print/jobs` 写入内存任务队列并立即返回 `queued`。
 2. 后台 worker 进入 `rendering` 状态。
-3. 渲染阶段通过全局 `RenderLimiter` 限流，默认同一时间只允许一个标签执行 HTML 构建、位图渲染和 BitmapOps。
-4. 渲染完成后释放限流许可，随后进入 `spooling`。
-5. BitmapOps 生成最终纸张位图；随后通过 `OpenPrinterW` 和 `DocumentPropertiesW` 读取驱动默认 `DEVMODE`，再把最终纸张毫米尺寸换算为 Windows `DEVMODE` 使用的 0.1mm，写入 `dmPaperWidth`、`dmPaperLength` 和 `dmOrientation`，并再次交给驱动合并校验。
-6. 根据打印机名调用 `CreateDCW`。
-7. 使用 `StartDocW` 创建打印文档。
-8. 对每份副本调用 `StartPage`。
-9. 打印任务会把实际送入打印机的最终纸张 PNG 保存到 `%TEMP%/LabelPrintServer/print-*.png`，用于对照“预览正常但打印异常”的场景。
-10. 若 WebView2 捕获出来的结构化模板位图近似全白，后端会自动改用 Rust GDI 结构化渲染器重新生成源标签位图，避免隐藏 WebView2 打印任务偶发捕获白图。
-11. 从打印 DC 读取 `LOGPIXELSX / LOGPIXELSY`，按最终位图的物理毫米尺寸换算目标设备像素。正常情况下，打印渲染 DPI 已经等于目标打印机 DPI，GDI 阶段接近 1:1 提交；若驱动实际 DPI 与接口指定 DPI 不一致，物理尺寸仍保持不变。
-12. 若 DPI 换算后的目标设备像素比驱动报告的物理纸张尺寸只多出少量舍入误差，当前阈值为 `4px`，会自动收敛到驱动物理纸张尺寸，避免 `80x40mm @203dpi` 输出到 `300dpi` 标签机时出现 `473px` 高度超过驱动 `472px` 纸张高度这类 1 像素溢出，导致 Windows 队列把作业标记为错误。
-13. 在 Rust 侧先用最近邻方式把最终纸张位图缩放到目标设备像素，再把 RGBA 合成到白底并转换为 32 位 BGRA DIBSection。alpha 通道不参与打印，避免驱动把透明或半透明像素解释为空白。
-14. 后端使用 `WINSPOOL` 创建设备 DC，把最终纸张位图转换为 32 位 top-down BGRA DIB，再从打印 DC 原点使用 `StretchDIBits` 以 1:1 设备像素写入打印机。打印 DC 的原点通常已经是驱动处理后的可打印区域原点，因此不额外叠加 `PHYSICALOFFSETX / PHYSICALOFFSETY`，避免图像被推到纸外。这里的提交方式参考了同机可正常打印的 `copy` 项目实现。
-15. 自定义纸张的 `DEVMODE` 固定使用 `DMORIENT_PORTRAIT`，只声明最终纸张宽高；内容旋转统一由 BitmapOps 完成，避免驱动横向模式再次旋转坐标系而抵消标签旋转。
-16. 如果驱动报告的 `PHYSICALWIDTH / PHYSICALHEIGHT` 明显小于目标位图，后端只记录警告并继续绘制，不在 `StartPage` 之后提前返回错误，避免驱动纸张信息不准确时直接输出白纸。
-17. 为了兼容会忽略 DIB 位图但能正常绘制 GDI 基础图形的标签机驱动，后端会把目标设备像素图阈值化为黑白 run，并使用 `MoveToEx / LineTo` 叠加绘制黑色线段。这个兜底路径和 GDI 自检页使用同类基础图元，牺牲灰度，但适合标签、二维码、条码和文字。
-18. 打印前会记录非敏感诊断信息，包括源位图像素、源 DPI、目标设备像素、打印机 DPI、可打印区域、物理纸张像素、最终位图近似白度和黑色 run 数，用于区分“渲染白图”和“GDI 提交失败”。调试网格开启时，GDI 位图打印页会额外绘制基础 GDI 诊断边框，用于判断打印 DC 坐标和驱动裁剪是否正常。
-19. 页面绘制全部成功后调用 `EndPage` 和 `EndDoc` 完成任务；如果 `StartPage` 后的绘制或提交失败，必须调用 `AbortDoc`，避免把只有几十或一百多字节的空错误任务提交到 Windows 打印队列。
-20. GDI 提交阶段使用进程内全局互斥锁串行化，同一时间只允许一个任务进入 `StartDoc` 到 `EndDoc`。`EndDoc` 成功后会等待短暂设备冷却时间，当前为 `5000ms`，因为标签机驱动可能在 Windows spooler 接收作业后仍需要时间完成物理走纸和状态清理；连续快速提交可能让后续作业进入队列错误。
-21. 通过 WebSocket 推送 `queued`、`rendering`、`spooling`、`printing`、`completed`、`failed` 或 `cancelled`。
+3. 后台 worker 会先读取目标打印机状态。如果 Windows 报告为 `paused`、`offline` 或 `error`，任务直接失败并提示用户恢复队列、检查连接或处理设备错误，不继续向 spooler 提交新作业。
+4. 渲染阶段通过全局 `RenderLimiter` 限流，默认同一时间只允许一个标签执行 HTML 构建、位图渲染和 BitmapOps。
+5. 渲染完成后释放限流许可，随后进入 `spooling`。每张标签真正提交 GDI 前还会再次检查打印机状态，避免批量任务中途打印机变成暂停或错误后继续堆积队列。
+6. BitmapOps 生成最终纸张位图；随后通过 `OpenPrinterW` 和 `DocumentPropertiesW` 读取驱动默认 `DEVMODE`，再把最终纸张毫米尺寸换算为 Windows `DEVMODE` 使用的 0.1mm，写入 `dmPaperWidth`、`dmPaperLength` 和 `dmOrientation`，并再次交给驱动合并校验。
+7. 根据打印机名调用 `CreateDCW`。
+8. 使用 `StartDocW` 创建打印文档。
+9. 对每份副本调用 `StartPage`。
+10. 打印任务会把实际送入打印机的最终纸张 PNG 保存到 `%TEMP%/LabelPrintServer/print-*.png`，用于对照“预览正常但打印异常”的场景。
+11. 若 WebView2 捕获出来的结构化模板位图近似全白，后端会自动改用 Rust GDI 结构化渲染器重新生成源标签位图，避免隐藏 WebView2 打印任务偶发捕获白图。
+12. 从打印 DC 读取 `LOGPIXELSX / LOGPIXELSY`，按最终位图的物理毫米尺寸换算目标设备像素。正常情况下，打印渲染 DPI 已经等于目标打印机 DPI，GDI 阶段接近 1:1 提交；若驱动实际 DPI 与接口指定 DPI 不一致，物理尺寸仍保持不变。
+13. 若 DPI 换算后的目标设备像素比驱动报告的物理纸张尺寸只多出少量舍入误差，当前阈值为 `4px`，会自动收敛到驱动物理纸张尺寸，避免 `80x40mm @203dpi` 输出到 `300dpi` 标签机时出现 `473px` 高度超过驱动 `472px` 纸张高度这类 1 像素溢出，导致 Windows 队列把作业标记为错误。
+14. 在 Rust 侧先用最近邻方式把最终纸张位图缩放到目标设备像素，再把 RGBA 合成到白底并转换为 32 位 BGRA DIBSection。alpha 通道不参与打印，避免驱动把透明或半透明像素解释为空白。
+15. 后端使用 `WINSPOOL` 创建设备 DC，把最终纸张位图转换为 32 位 top-down BGRA DIB，再从打印 DC 原点使用 `StretchDIBits` 以 1:1 设备像素写入打印机。打印 DC 的原点通常已经是驱动处理后的可打印区域原点，因此不额外叠加 `PHYSICALOFFSETX / PHYSICALOFFSETY`，避免图像被推到纸外。这里的提交方式参考了同机可正常打印的 `copy` 项目实现。
+16. 自定义纸张的 `DEVMODE` 固定使用 `DMORIENT_PORTRAIT`，只声明最终纸张宽高；内容旋转统一由 BitmapOps 完成，避免驱动横向模式再次旋转坐标系而抵消标签旋转。
+17. 如果驱动报告的 `PHYSICALWIDTH / PHYSICALHEIGHT` 明显小于目标位图，后端只记录警告并继续绘制，不在 `StartPage` 之后提前返回错误，避免驱动纸张信息不准确时直接输出白纸。
+18. 为了兼容会忽略 DIB 位图但能正常绘制 GDI 基础图形的标签机驱动，后端可以把目标设备像素图阈值化为黑白 run，并使用 `MoveToEx / LineTo` 绘制黑色线段。打印请求的 `submitMode` 决定实际提交策略：`compatibility` 为位图加黑白线段，`bitmapOnly` 只提交位图，`monochromeOnly` 只绘制黑白线段。偶发图像乱码时，优先在调试校准页切换模式定位驱动兼容问题。
+19. 打印前会记录非敏感诊断信息，包括提交模式、源位图像素、源 DPI、目标设备像素、打印机 DPI、可打印区域、物理纸张像素、最终位图近似白度和黑色 run 数，用于区分“渲染白图”和“GDI 提交失败”。调试网格开启时，GDI 位图打印页会额外绘制基础 GDI 诊断边框，用于判断打印 DC 坐标和驱动裁剪是否正常。
+20. 页面绘制全部成功后调用 `EndPage` 和 `EndDoc` 完成任务；如果 `StartPage` 后的绘制或提交失败，必须调用 `AbortDoc`，避免把只有几十或一百多字节的空错误任务提交到 Windows 打印队列。
+21. GDI 提交阶段使用进程内全局互斥锁串行化，同一时间只允许一个任务进入 `StartDoc` 到 `EndDoc`。`EndDoc` 成功后会等待短暂设备冷却时间，当前为 `5000ms`，因为标签机驱动可能在 Windows spooler 接收作业后仍需要时间完成物理走纸和状态清理；连续快速提交可能让后续作业进入队列错误。
+22. 通过 WebSocket 推送 `queued`、`rendering`、`spooling`、`printing`、`completed`、`failed` 或 `cancelled`。
+
+## 队列清理
+
+`POST /api/v1/printers/{printerName}/queue/clear` 会打开指定 Windows 打印机队列，使用 `EnumJobsW` 枚举作业，再逐个调用 `SetJobW(..., JOB_CONTROL_DELETE)` 删除。这个能力用于处理驱动已经进入错误状态、重复测试堆积作业或用户需要快速清空等待队列的场景。
+
+注意：已经从 Windows spooler 进入设备内部缓存的内容可能无法撤回；部分网络打印机、共享打印机或受限权限账户可能拒绝删除作业，接口会返回中文错误而不是静默成功。
 
 ## 打印诊断日志
 

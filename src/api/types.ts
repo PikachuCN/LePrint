@@ -56,6 +56,11 @@ export interface PrinterCapabilities {
   supportsCustomPaper: boolean;
 }
 
+export interface ClearPrinterQueueResponse {
+  printerName: string;
+  deleted: number;
+}
+
 export type TemplateMode = 'structured' | 'html';
 
 export type TemplateParamType = 'string' | 'number' | 'date' | 'boolean' | 'object' | 'array';
@@ -189,6 +194,8 @@ export type PrintJobStatus =
   | 'failed'
   | 'cancelled';
 
+export type PrintSubmitMode = 'compatibility' | 'bitmapOnly' | 'monochromeOnly';
+
 export interface PrintHistoryItem {
   id: number;
   jobId: string;
@@ -229,6 +236,7 @@ export interface CreatePrintJobRequest {
   data?: Array<Record<string, unknown>>;
   options?: TemplatePreviewRequest['options'] & {
     dpi?: 203 | 300 | 600;
+    submitMode?: PrintSubmitMode;
     paper?: {
       widthMm: number;
       heightMm: number;
