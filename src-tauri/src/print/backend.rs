@@ -86,7 +86,9 @@ impl Default for PrintSubmitMode {
 pub trait PrinterBackend {
     fn list_printers(&self) -> Result<Vec<PrinterInfo>, String>;
     fn get_capabilities(&self, printer_name: &str) -> Result<PrinterCapabilities, String>;
+    #[allow(dead_code)]
     fn print_bitmap(&self, job: PrintBitmapJob) -> Result<PrintJobResult, String>;
+    fn print_bitmap_batch(&self, job: PrintBitmapBatchJob) -> Result<PrintJobResult, String>;
     fn get_job_status(&self, job_id: &str) -> Result<PrintJobStatus, String>;
     fn cancel_job(&self, job_id: &str) -> Result<(), String>;
 }
@@ -99,6 +101,24 @@ pub struct PrintBitmapJob {
     pub bitmap: Bitmap,
     pub copies: u32,
     pub paper_size: Option<PaperSize>,
+    pub debug_grid: bool,
+    pub submit_mode: PrintSubmitMode,
+}
+
+#[derive(Debug, Clone)]
+pub struct PrintBitmapPage {
+    pub item_index: usize,
+    pub bitmap: Bitmap,
+    pub paper_size: PaperSize,
+}
+
+#[derive(Debug, Clone)]
+pub struct PrintBitmapBatchJob {
+    pub job_id: String,
+    pub printer_name: String,
+    pub document_name: String,
+    pub pages: Vec<PrintBitmapPage>,
+    pub copies: u32,
     pub debug_grid: bool,
     pub submit_mode: PrintSubmitMode,
 }

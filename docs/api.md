@@ -813,7 +813,7 @@ Content-Type: application/json
 
 ## POST /print/jobs
 
-创建打印任务。当前版本会先写入内存任务队列并立即返回 `queued`，后台执行渲染、BitmapOps 和 Windows GDI 打印；进度会通过 WebSocket 推送并写入历史记录。`data` 是数组，传入多条对象时会按顺序批量渲染和打印。`copies` 表示每条数据打印几份，因此最终标签张数为 `data.length * copies`。
+创建打印任务。当前版本会先写入内存任务队列并立即返回 `queued`，后台执行渲染、BitmapOps 和 Windows GDI 打印；进度会通过 WebSocket 推送并写入历史记录。`data` 是数组，传入多条对象时会按顺序批量渲染和打印。批量数据会作为一个 Windows GDI 打印文档提交，每条数据和每份副本对应文档中的一页，避免为每张标签连续创建独立 Windows 打印作业。`copies` 表示每条数据打印几份，因此最终标签张数为 `data.length * copies`。
 
 请求示例：
 

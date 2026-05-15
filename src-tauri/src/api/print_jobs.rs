@@ -14,7 +14,10 @@ use crate::{
     api::{routes::ApiState, templates, websocket},
     error::{self, ErrorCode},
     print::{
-        backend::{PrintBitmapJob, PrintJobStatus, PrintSubmitMode, PrinterBackend, PrinterStatus},
+        backend::{
+            PrintBitmapBatchJob, PrintBitmapPage, PrintJobStatus, PrintSubmitMode, PrinterBackend,
+            PrinterStatus,
+        },
         paper::PaperSize,
         winspool::WindowsPrinterBackend,
     },
@@ -296,6 +299,8 @@ fn run_print_job(
         None,
     );
 
+    let mut pages = Vec::with_capacity(items.len());
+    let mut render_failed = false;
     for (index, data) in items.iter().enumerate() {
         if state.job_queue.is_cancel_requested(&job_id) {
             status = PrintJobStatus::Cancelled;
@@ -303,7 +308,7 @@ fn run_print_job(
             break;
         }
 
-        let print_result = (|| {
+        let render_result = (|| {
             let render_permit = state.render_limiter.acquire();
             let render_dpi = resolve_print_render_dpi(&backend, &request, &template);
             let bitmap = render_bitmap_for_print(
@@ -339,28 +344,64 @@ fn run_print_job(
             update_job(
                 &state,
                 &job_id,
+                PrintJobStatus::Rendering,
+                rendered_items,
+                printed_items,
+                None,
+            );
+            pages.push(PrintBitmapPage {
+                item_index: index,
+                bitmap,
+                paper_size,
+            });
+            Ok::<(), String>(())
+        })();
+
+        if let Err(error) = render_result {
+            status = if state.job_queue.is_cancel_requested(&job_id) {
+                PrintJobStatus::Cancelled
+            } else {
+                PrintJobStatus::Failed
+            };
+            error_json = Some(json!({ "message": error }).to_string());
+            render_failed = true;
+            update_job(
+                &state,
+                &job_id,
+                status.clone(),
+                rendered_items,
+                printed_items,
+                error_json.clone(),
+            );
+            break;
+        }
+    }
+
+    if !render_failed && status == PrintJobStatus::Completed {
+        let print_result = (|| {
+            if state.job_queue.is_cancel_requested(&job_id) {
+                return Err("打印任务已取消".to_string());
+            }
+            ensure_printer_ready(&backend, &request.printer_name)?;
+            update_job(
+                &state,
+                &job_id,
                 PrintJobStatus::Spooling,
                 rendered_items,
                 printed_items,
                 None,
             );
 
-            if state.job_queue.is_cancel_requested(&job_id) {
-                return Err("打印任务已取消".to_string());
-            }
-            ensure_printer_ready(&backend, &request.printer_name)?;
-
-            backend.print_bitmap(PrintBitmapJob {
-                job_id: format!("{job_id}_{index}"),
+            backend.print_bitmap_batch(PrintBitmapBatchJob {
+                job_id: job_id.clone(),
                 printer_name: request.printer_name.clone(),
                 document_name: format!("LabelPrintServer {job_id}"),
-                bitmap,
+                pages,
                 copies: request.copies.max(1),
-                paper_size: Some(paper_size),
                 debug_grid: request.options.debug_grid,
                 submit_mode: request.options.submit_mode,
             })?;
-            printed_items += 1;
+            printed_items = items.len();
             update_job(
                 &state,
                 &job_id,
@@ -387,7 +428,6 @@ fn run_print_job(
                 printed_items,
                 error_json.clone(),
             );
-            break;
         }
     }
 

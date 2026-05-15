@@ -48,24 +48,25 @@ Template/Data → HTML → WebView2 隐藏渲染 → Bitmap 位图 → 旋转/�
 2. 后台 worker 进入 `rendering` 状态。
 3. 后台 worker 会先读取目标打印机状态。如果 Windows 报告为 `paused`、`offline` 或 `error`，任务直接失败并提示用户恢复队列、检查连接或处理设备错误，不继续向 spooler 提交新作业。
 4. 渲染阶段通过全局 `RenderLimiter` 限流，默认同一时间只允许一个标签执行 HTML 构建、位图渲染和 BitmapOps。
-5. 渲染完成后释放限流许可，随后进入 `spooling`。每张标签真正提交 GDI 前还会再次检查打印机状态，避免批量任务中途打印机变成暂停或错误后继续堆积队列。
-6. BitmapOps 生成最终纸张位图；随后通过 `OpenPrinterW` 和 `DocumentPropertiesW` 读取驱动默认 `DEVMODE`，再把最终纸张毫米尺寸换算为 Windows `DEVMODE` 使用的 0.1mm，写入 `dmPaperWidth`、`dmPaperLength` 和 `dmOrientation`，并再次交给驱动合并校验。
-7. 根据打印机名调用 `CreateDCW`。
-8. 使用 `StartDocW` 创建打印文档。
-9. 对每份副本调用 `StartPage`。
-10. 打印任务会把实际送入打印机的最终纸张 PNG 保存到 `%TEMP%/LabelPrintServer/print-*.png`，用于对照“预览正常但打印异常”的场景。
-11. 若 WebView2 捕获出来的结构化模板位图近似全白，后端会自动改用 Rust GDI 结构化渲染器重新生成源标签位图，避免隐藏 WebView2 打印任务偶发捕获白图。
-12. 从打印 DC 读取 `LOGPIXELSX / LOGPIXELSY`，按最终位图的物理毫米尺寸换算目标设备像素。正常情况下，打印渲染 DPI 已经等于目标打印机 DPI，GDI 阶段接近 1:1 提交；若驱动实际 DPI 与接口指定 DPI 不一致，物理尺寸仍保持不变。
-13. 若 DPI 换算后的目标设备像素比驱动报告的物理纸张尺寸只多出少量舍入误差，当前阈值为 `4px`，会自动收敛到驱动物理纸张尺寸，避免 `80x40mm @203dpi` 输出到 `300dpi` 标签机时出现 `473px` 高度超过驱动 `472px` 纸张高度这类 1 像素溢出，导致 Windows 队列把作业标记为错误。
-14. 在 Rust 侧先用最近邻方式把最终纸张位图缩放到目标设备像素，再把 RGBA 合成到白底并转换为 32 位 BGRA DIBSection。alpha 通道不参与打印，避免驱动把透明或半透明像素解释为空白。
-15. 后端使用 `WINSPOOL` 创建设备 DC，把最终纸张位图转换为 32 位 top-down BGRA DIB，再从打印 DC 原点使用 `StretchDIBits` 以 1:1 设备像素写入打印机。打印 DC 的原点通常已经是驱动处理后的可打印区域原点，因此不额外叠加 `PHYSICALOFFSETX / PHYSICALOFFSETY`，避免图像被推到纸外。这里的提交方式参考了同机可正常打印的 `copy` 项目实现。
-16. 自定义纸张的 `DEVMODE` 固定使用 `DMORIENT_PORTRAIT`，只声明最终纸张宽高；内容旋转统一由 BitmapOps 完成，避免驱动横向模式再次旋转坐标系而抵消标签旋转。
-17. 如果驱动报告的 `PHYSICALWIDTH / PHYSICALHEIGHT` 明显小于目标位图，后端只记录警告并继续绘制，不在 `StartPage` 之后提前返回错误，避免驱动纸张信息不准确时直接输出白纸。
-18. 为了兼容会忽略 DIB 位图但能正常绘制 GDI 基础图形的标签机驱动，后端可以把目标设备像素图阈值化为黑白 run，并使用 `MoveToEx / LineTo` 绘制黑色线段。Xprinter XP-D35E 已实测逐 run 的 `PatBlt(BLACKNESS)` 小矩形会出现缺印，因此默认稳定路径必须保留 `LineTo` 双行绘制。打印请求的 `submitMode` 决定实际提交策略：`monochromeOnly` 为默认稳定模式，`bitmapOnly` 只提交位图，`compatibility` 为位图加黑白线段的诊断混合模式。Xprinter XP-D35E 已实测仅黑白线段最稳定，位图模式只有第一次稳定、后续容易白纸，混合模式容易乱码并让第二次打印进入错误。
-19. 打印前会记录非敏感诊断信息，包括提交模式、源位图像素、源 DPI、目标设备像素、打印机 DPI、可打印区域、物理纸张像素、最终位图近似白度和黑色 run 数，用于区分“渲染白图”和“GDI 提交失败”。调试网格开启时，GDI 位图打印页会额外绘制基础 GDI 诊断边框，用于判断打印 DC 坐标和驱动裁剪是否正常。
-20. 页面绘制全部成功后调用 `EndPage` 和 `EndDoc` 完成任务；如果 `StartPage` 后的绘制或提交失败，必须调用 `AbortDoc`，避免把只有几十或一百多字节的空错误任务提交到 Windows 打印队列。
-21. GDI 提交阶段使用进程内全局互斥锁串行化，同一时间只允许一个任务进入 `StartDoc` 到 `EndDoc`。`EndDoc` 成功后会等待短暂设备冷却时间，当前为 `5000ms`，因为标签机驱动可能在 Windows spooler 接收作业后仍需要时间完成物理走纸和状态清理；连续快速提交可能让后续作业进入队列错误。
-22. 通过 WebSocket 推送 `queued`、`rendering`、`spooling`、`printing`、`completed`、`failed` 或 `cancelled`。
+5. 渲染完成后释放限流许可。批量任务会先把所有数据都渲染成最终纸张位图并保存调试 PNG，然后进入 `spooling`，用一个 Windows GDI 文档提交整批标签，避免连续创建多个 Windows 打印作业导致标签机驱动抖动或队列错误。
+6. 进入 GDI 提交前会再次检查打印机状态，避免批量任务中途打印机变成暂停或错误后继续堆积队列。
+7. BitmapOps 生成最终纸张位图；随后通过 `OpenPrinterW` 和 `DocumentPropertiesW` 读取驱动默认 `DEVMODE`，再把最终纸张毫米尺寸换算为 Windows `DEVMODE` 使用的 0.1mm，写入 `dmPaperWidth`、`dmPaperLength` 和 `dmOrientation`，并再次交给驱动合并校验。
+8. 根据打印机名调用 `CreateDCW`。
+9. 使用 `StartDocW` 创建一个打印文档。批量打印时整批数据共用这一个文档；每条数据和每份副本只新增 `StartPage / EndPage` 页面，不再为每张标签单独 `StartDoc / EndDoc`。
+10. 对每份副本、每条数据调用 `StartPage`。
+11. 打印任务会把实际送入打印机的最终纸张 PNG 保存到 `%TEMP%/LabelPrintServer/print-*.png`，用于对照“预览正常但打印异常”的场景。
+12. 若 WebView2 捕获出来的结构化模板位图近似全白，后端会自动改用 Rust GDI 结构化渲染器重新生成源标签位图，避免隐藏 WebView2 打印任务偶发捕获白图。
+13. 从打印 DC 读取 `LOGPIXELSX / LOGPIXELSY`，按最终位图的物理毫米尺寸换算目标设备像素。正常情况下，打印渲染 DPI 已经等于目标打印机 DPI，GDI 阶段接近 1:1 提交；若驱动实际 DPI 与接口指定 DPI 不一致，物理尺寸仍保持不变。
+14. 若 DPI 换算后的目标设备像素比驱动报告的物理纸张尺寸只多出少量舍入误差，当前阈值为 `4px`，会自动收敛到驱动物理纸张尺寸，避免 `80x40mm @203dpi` 输出到 `300dpi` 标签机时出现 `473px` 高度超过驱动 `472px` 纸张高度这类 1 像素溢出，导致 Windows 队列把作业标记为错误。
+15. 在 Rust 侧先用最近邻方式把最终纸张位图缩放到目标设备像素，再把 RGBA 合成到白底并转换为 32 位 BGRA DIBSection。alpha 通道不参与打印，避免驱动把透明或半透明像素解释为空白。
+16. 后端使用 `WINSPOOL` 创建设备 DC，把最终纸张位图转换为 32 位 top-down BGRA DIB，再从打印 DC 原点使用 `StretchDIBits` 以 1:1 设备像素写入打印机。打印 DC 的原点通常已经是驱动处理后的可打印区域原点，因此不额外叠加 `PHYSICALOFFSETX / PHYSICALOFFSETY`，避免图像被推到纸外。这里的提交方式参考了同机可正常打印的 `copy` 项目实现。
+17. 自定义纸张的 `DEVMODE` 固定使用 `DMORIENT_PORTRAIT`，只声明最终纸张宽高；内容旋转统一由 BitmapOps 完成，避免驱动横向模式再次旋转坐标系而抵消标签旋转。
+18. 如果驱动报告的 `PHYSICALWIDTH / PHYSICALHEIGHT` 明显小于目标位图，后端只记录警告并继续绘制，不在 `StartPage` 之后提前返回错误，避免驱动纸张信息不准确时直接输出白纸。
+19. 为了兼容会忽略 DIB 位图但能正常绘制 GDI 基础图形的标签机驱动，后端可以把目标设备像素图阈值化为黑白 run，并使用 `MoveToEx / LineTo` 绘制黑色线段。Xprinter XP-D35E 已实测逐 run 的 `PatBlt(BLACKNESS)` 小矩形会出现缺印，因此默认稳定路径必须保留 `LineTo` 双行绘制。打印请求的 `submitMode` 决定实际提交策略：`monochromeOnly` 为默认稳定模式，`bitmapOnly` 只提交位图，`compatibility` 为位图加黑白线段的诊断混合模式。Xprinter XP-D35E 已实测仅黑白线段最稳定，位图模式只有第一次稳定、后续容易白纸，混合模式容易乱码并让第二次打印进入错误。
+20. 打印前会记录非敏感诊断信息，包括提交模式、源位图像素、源 DPI、目标设备像素、打印机 DPI、可打印区域、物理纸张像素、最终位图近似白度和黑色 run 数，用于区分“渲染白图”和“GDI 提交失败”。调试网格开启时，GDI 位图打印页会额外绘制基础 GDI 诊断边框，用于判断打印 DC 坐标和驱动裁剪是否正常。
+21. 页面绘制全部成功后调用 `EndPage` 和 `EndDoc` 完成任务；如果 `StartPage` 后的绘制或提交失败，必须调用 `AbortDoc`，避免把只有几十或一百多字节的空错误任务提交到 Windows 打印队列。
+22. GDI 提交阶段使用进程内全局互斥锁串行化，同一时间只允许一个任务进入 `StartDoc` 到 `EndDoc`。`EndDoc` 成功后会等待短暂设备冷却时间，当前为 `5000ms`，因为标签机驱动可能在 Windows spooler 接收作业后仍需要时间完成物理走纸和状态清理；连续快速提交可能让后续作业进入队列错误。
+23. 通过 WebSocket 推送 `queued`、`rendering`、`spooling`、`printing`、`completed`、`failed` 或 `cancelled`。
 
 ## 队列清理
 

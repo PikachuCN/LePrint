@@ -443,6 +443,7 @@ fn openapi_spec() -> Value {
                 "post": {
                     "tags": ["打印"],
                     "summary": "创建打印任务",
+                    "description": "批量 data 会先渲染为最终纸张位图，再作为一个 Windows GDI 打印文档提交；每条数据和每份副本对应文档中的一页。",
                     "requestBody": {
                         "required": true,
                         "content": {

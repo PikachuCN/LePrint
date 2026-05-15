@@ -27,7 +27,10 @@ use windows_sys::Win32::{
 };
 
 use super::{
-    backend::{PrintBitmapJob, PrintJobResult, PrintJobStatus, PrintSubmitMode},
+    backend::{
+        PrintBitmapBatchJob, PrintBitmapJob, PrintBitmapPage, PrintJobResult, PrintJobStatus,
+        PrintSubmitMode,
+    },
     paper,
 };
 
@@ -36,15 +39,14 @@ const PRINT_SUBMIT_COOLDOWN: Duration = Duration::from_millis(5000);
 
 static PRINT_SUBMIT_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
+#[allow(dead_code)]
 pub fn print_bitmap(job: PrintBitmapJob) -> Result<PrintJobResult, String> {
     write_print_diagnostic(
         &job,
         "begin",
         "开始准备 GDI 打印任务，后续阶段会记录 Windows API 返回值",
     );
-    if job.bitmap.rgba_bytes.len()
-        != job.bitmap.width_px as usize * job.bitmap.height_px as usize * 4
-    {
+    if validate_bitmap(&job.bitmap).is_err() {
         let message = "位图尺寸和 RGBA 数据长度不匹配".to_string();
         write_print_diagnostic(&job, "validate_failed", &message);
         return Err(message);
@@ -124,6 +126,105 @@ pub fn print_bitmap(job: PrintBitmapJob) -> Result<PrintJobResult, String> {
     })
 }
 
+pub fn print_bitmap_batch(job: PrintBitmapBatchJob) -> Result<PrintJobResult, String> {
+    if job.pages.is_empty() {
+        return Err("批量打印至少需要一张标签位图".to_string());
+    }
+    for page in &job.pages {
+        validate_bitmap(&page.bitmap)?;
+    }
+    let paper_size = validate_batch_paper_size(&job.pages)?;
+    let first_bitmap = job.pages[0].bitmap.clone();
+    let diagnostic_job = PrintBitmapJob {
+        job_id: job.job_id.clone(),
+        printer_name: job.printer_name.clone(),
+        document_name: job.document_name.clone(),
+        bitmap: first_bitmap,
+        copies: job.copies.max(1),
+        paper_size: Some(paper_size.clone()),
+        debug_grid: job.debug_grid,
+        submit_mode: job.submit_mode,
+    };
+    write_print_diagnostic(
+        &diagnostic_job,
+        "batch_begin",
+        &format!(
+            "准备批量 GDI 文档，共 {} 条数据，每条 {} 份，总页数 {}",
+            job.pages.len(),
+            job.copies.max(1),
+            job.pages.len() * job.copies.max(1) as usize
+        ),
+    );
+    write_print_diagnostic(
+        &diagnostic_job,
+        "submit_lock_wait",
+        "等待全局 GDI 提交锁，批量任务将作为一个 Windows 打印文档提交",
+    );
+    let _submit_guard = PRINT_SUBMIT_LOCK
+        .get_or_init(|| Mutex::new(()))
+        .lock()
+        .expect("打印提交锁已损坏");
+    write_print_diagnostic(
+        &diagnostic_job,
+        "submit_lock_acquired",
+        "已进入串行 GDI 提交区间",
+    );
+
+    let printer_name = to_wide(&job.printer_name);
+    let mut devmode = match custom_paper_devmode(&printer_name, &paper_size) {
+        Ok(value) => {
+            write_print_diagnostic(&diagnostic_job, "devmode_ok", "打印机 DEVMODE 已准备完成");
+            value
+        }
+        Err(error) => {
+            write_print_diagnostic(&diagnostic_job, "devmode_failed", &error);
+            return Err(error);
+        }
+    };
+    let driver_name = to_wide("WINSPOOL");
+    let hdc = unsafe {
+        CreateDCW(
+            driver_name.as_ptr(),
+            printer_name.as_ptr(),
+            ptr::null(),
+            devmode.as_mut_ptr().cast::<DEVMODEW>(),
+        )
+    };
+    if hdc.is_null() {
+        let error_code = last_error_code();
+        let message = format!(
+            "GDI 创建设备上下文失败：{}，Windows 错误码：{}",
+            job.printer_name, error_code
+        );
+        write_print_diagnostic(&diagnostic_job, "create_dc_failed", &message);
+        return Err(message);
+    }
+    write_print_diagnostic(&diagnostic_job, "create_dc_ok", "打印 DC 创建成功");
+
+    let result = unsafe { print_bitmap_batch_with_hdc(hdc, &job, &paper_size) };
+    unsafe {
+        DeleteDC(hdc);
+    }
+    write_print_diagnostic(&diagnostic_job, "delete_dc", "打印 DC 已释放");
+    if result.is_ok() {
+        write_print_diagnostic(
+            &diagnostic_job,
+            "device_cooldown_begin",
+            &format!(
+                "批量 EndDoc 已交给 Windows 队列，等待 {}ms 给标签机驱动处理整批标签",
+                PRINT_SUBMIT_COOLDOWN.as_millis()
+            ),
+        );
+        thread::sleep(PRINT_SUBMIT_COOLDOWN);
+        write_print_diagnostic(&diagnostic_job, "device_cooldown_done", "设备冷却等待完成");
+    }
+
+    result.map(|_| PrintJobResult {
+        job_id: job.job_id,
+        status: PrintJobStatus::Completed,
+    })
+}
+
 pub fn print_gdi_self_test(
     printer_name: &str,
     paper_size: paper::PaperSize,
@@ -171,6 +272,7 @@ pub fn print_gdi_self_test(
     })
 }
 
+#[allow(dead_code)]
 unsafe fn print_bitmap_with_hdc(
     hdc: *mut std::ffi::c_void,
     job: &PrintBitmapJob,
@@ -253,6 +355,103 @@ unsafe fn print_bitmap_with_hdc(
                 AbortDoc(hdc);
             }
             write_print_diagnostic(job, "abort_doc_done", "AbortDoc 已调用");
+            Err(error)
+        }
+    }
+}
+
+unsafe fn print_bitmap_batch_with_hdc(
+    hdc: *mut std::ffi::c_void,
+    job: &PrintBitmapBatchJob,
+    paper_size: &paper::PaperSize,
+) -> Result<(), String> {
+    let document_name = to_wide(&job.document_name);
+    let doc_info = DOCINFOW {
+        cbSize: mem::size_of::<DOCINFOW>() as i32,
+        lpszDocName: document_name.as_ptr(),
+        lpszOutput: ptr::null(),
+        lpszDatatype: ptr::null(),
+        fwType: 0,
+    };
+    let first_page = &job.pages[0];
+    let mut diagnostic_job = diagnostic_job_for_page(job, first_page, paper_size);
+
+    write_print_diagnostic(&diagnostic_job, "start_doc_begin", "调用 StartDocW");
+    let start_doc = StartDocW(hdc, &doc_info);
+    if start_doc <= 0 {
+        let error_code = last_error_code();
+        let message = format!("GDI StartDoc 失败，Windows 错误码：{error_code}");
+        write_print_diagnostic(&diagnostic_job, "start_doc_failed", &message);
+        return Err(message);
+    }
+    write_print_diagnostic(
+        &diagnostic_job,
+        "start_doc_ok",
+        &format!("StartDocW 返回系统作业编号：{start_doc}"),
+    );
+
+    let print_result = (|| {
+        let copies = job.copies.max(1);
+        for copy_index in 0..copies {
+            for page in &job.pages {
+                diagnostic_job = diagnostic_job_for_page(job, page, paper_size);
+                write_print_diagnostic(
+                    &diagnostic_job,
+                    "start_page_begin",
+                    &format!(
+                        "批量任务开始第 {} 份，第 {} 条数据",
+                        copy_index + 1,
+                        page.item_index + 1
+                    ),
+                );
+                if StartPage(hdc) <= 0 {
+                    let error_code = last_error_code();
+                    let message = format!("GDI StartPage 失败，Windows 错误码：{error_code}");
+                    write_print_diagnostic(&diagnostic_job, "start_page_failed", &message);
+                    return Err(message);
+                }
+                write_print_diagnostic(&diagnostic_job, "start_page_ok", "StartPage 成功");
+
+                draw_bitmap(hdc, &diagnostic_job)?;
+                if EndPage(hdc) <= 0 {
+                    let error_code = last_error_code();
+                    let message = format!("GDI EndPage 失败，Windows 错误码：{error_code}");
+                    write_print_diagnostic(&diagnostic_job, "end_page_failed", &message);
+                    return Err(message);
+                }
+                write_print_diagnostic(&diagnostic_job, "end_page_ok", "EndPage 成功");
+            }
+        }
+
+        Ok(())
+    })();
+
+    match print_result {
+        Ok(()) => {
+            write_print_diagnostic(&diagnostic_job, "end_doc_begin", "调用 EndDoc");
+            if EndDoc(hdc) <= 0 {
+                let error_code = last_error_code();
+                let message = format!("GDI EndDoc 失败，Windows 错误码：{error_code}");
+                write_print_diagnostic(&diagnostic_job, "end_doc_failed", &message);
+                return Err(message);
+            }
+            write_print_diagnostic(
+                &diagnostic_job,
+                "end_doc_ok",
+                "EndDoc 成功，整批标签已作为一个 Windows 打印文档交给队列",
+            );
+            Ok(())
+        }
+        Err(error) => {
+            write_print_diagnostic(
+                &diagnostic_job,
+                "abort_doc_begin",
+                &format!("批量打印阶段失败，准备 AbortDoc：{error}"),
+            );
+            unsafe {
+                AbortDoc(hdc);
+            }
+            write_print_diagnostic(&diagnostic_job, "abort_doc_done", "AbortDoc 已调用");
             Err(error)
         }
     }
@@ -490,6 +689,46 @@ fn draw_bitmap(hdc: *mut std::ffi::c_void, job: &PrintBitmapJob) -> Result<(), S
     }
 
     Ok(())
+}
+
+fn validate_bitmap(bitmap: &crate::render::bitmap_ops::Bitmap) -> Result<(), String> {
+    if bitmap.rgba_bytes.len() != bitmap.width_px as usize * bitmap.height_px as usize * 4 {
+        return Err("位图尺寸和 RGBA 数据长度不匹配".to_string());
+    }
+    Ok(())
+}
+
+fn validate_batch_paper_size(pages: &[PrintBitmapPage]) -> Result<paper::PaperSize, String> {
+    let first = pages
+        .first()
+        .ok_or_else(|| "批量打印至少需要一张标签位图".to_string())?
+        .paper_size
+        .clone();
+    for page in pages.iter().skip(1) {
+        if (page.paper_size.width_mm - first.width_mm).abs() > 0.01
+            || (page.paper_size.height_mm - first.height_mm).abs() > 0.01
+        {
+            return Err("同一个批量打印任务暂不支持混用不同纸张尺寸".to_string());
+        }
+    }
+    Ok(first)
+}
+
+fn diagnostic_job_for_page(
+    job: &PrintBitmapBatchJob,
+    page: &PrintBitmapPage,
+    paper_size: &paper::PaperSize,
+) -> PrintBitmapJob {
+    PrintBitmapJob {
+        job_id: format!("{}_{}", job.job_id, page.item_index),
+        printer_name: job.printer_name.clone(),
+        document_name: job.document_name.clone(),
+        bitmap: page.bitmap.clone(),
+        copies: job.copies.max(1),
+        paper_size: Some(paper_size.clone()),
+        debug_grid: job.debug_grid,
+        submit_mode: job.submit_mode,
+    }
 }
 
 fn last_error_code() -> u32 {
@@ -1181,6 +1420,39 @@ mod tests {
         assert_eq!(scaled.width_px, 4);
         assert_eq!(scaled.height_px, 2);
         assert_eq!(red_values, vec![10, 10, 20, 20, 30, 30, 40, 40]);
+    }
+
+    #[test]
+    fn batch_paper_size_must_be_consistent() {
+        let bitmap = crate::render::bitmap_ops::Bitmap {
+            width_px: 1,
+            height_px: 1,
+            dpi_x: 203,
+            dpi_y: 203,
+            rgba_bytes: vec![255, 255, 255, 255],
+        };
+        let pages = vec![
+            PrintBitmapPage {
+                item_index: 0,
+                bitmap: bitmap.clone(),
+                paper_size: paper::PaperSize {
+                    width_mm: 80.0,
+                    height_mm: 40.0,
+                },
+            },
+            PrintBitmapPage {
+                item_index: 1,
+                bitmap,
+                paper_size: paper::PaperSize {
+                    width_mm: 50.0,
+                    height_mm: 30.0,
+                },
+            },
+        ];
+
+        let error = validate_batch_paper_size(&pages).expect_err("混用纸张应被拒绝");
+
+        assert!(error.contains("不同纸张"));
     }
 
     #[test]

@@ -28,8 +28,8 @@ use windows_sys::Win32::{
 };
 
 use super::backend::{
-    Dpi, PaperInfo, PrintBitmapJob, PrintJobResult, PrintJobStatus, PrintableArea, PrinterBackend,
-    PrinterCapabilities, PrinterInfo, PrinterStatus,
+    Dpi, PaperInfo, PrintBitmapBatchJob, PrintBitmapJob, PrintJobResult, PrintJobStatus,
+    PrintableArea, PrinterBackend, PrinterCapabilities, PrinterInfo, PrinterStatus,
 };
 
 const MAX_ENUM_JOBS: u32 = 1024;
@@ -76,6 +76,10 @@ impl PrinterBackend for WindowsPrinterBackend {
 
     fn print_bitmap(&self, job: PrintBitmapJob) -> Result<PrintJobResult, String> {
         super::windows_gdi::print_bitmap(job)
+    }
+
+    fn print_bitmap_batch(&self, job: PrintBitmapBatchJob) -> Result<PrintJobResult, String> {
+        super::windows_gdi::print_bitmap_batch(job)
     }
 
     fn get_job_status(&self, _job_id: &str) -> Result<PrintJobStatus, String> {
