@@ -627,6 +627,16 @@ fn resolve_template(
 }
 
 fn apply_template_print_defaults(template: &LabelTemplate, request: &mut CreatePrintJobRequest) {
+    if request.options.rotation.is_none() {
+        request.options.rotation = template.layout.rotation;
+    }
+    if request.options.mirror_x.is_none() {
+        request.options.mirror_x = template.layout.mirror_x;
+    }
+    if request.options.mirror_y.is_none() {
+        request.options.mirror_y = template.layout.mirror_y;
+    }
+
     let Some(settings) = &template.print_settings else {
         return;
     };
@@ -901,6 +911,22 @@ mod tests {
         let paper = request.options.paper.expect("显式纸张不应被覆盖");
         assert_eq!(paper.width_mm, 50.0);
         assert_eq!(paper.height_mm, 30.0);
+    }
+
+    #[test]
+    fn template_layout_fills_missing_transform_options() {
+        let mut template = asset_50x30_template();
+        template.layout.rotation = Some(90);
+        template.layout.mirror_x = Some(true);
+        template.layout.mirror_y = Some(true);
+        let mut request = print_request_without_options();
+        request.options.rotation = None;
+
+        apply_template_print_defaults(&template, &mut request);
+
+        assert_eq!(request.options.rotation, Some(90));
+        assert_eq!(request.options.mirror_x, Some(true));
+        assert_eq!(request.options.mirror_y, Some(true));
     }
 
     #[test]

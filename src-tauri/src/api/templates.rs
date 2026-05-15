@@ -460,6 +460,16 @@ fn bitmap_options(options: &PreviewOptions) -> BitmapTransformOptions {
 }
 
 fn apply_template_preview_defaults(template: &LabelTemplate, options: &mut PreviewOptions) {
+    if options.rotation.is_none() {
+        options.rotation = template.layout.rotation;
+    }
+    if options.mirror_x.is_none() {
+        options.mirror_x = template.layout.mirror_x;
+    }
+    if options.mirror_y.is_none() {
+        options.mirror_y = template.layout.mirror_y;
+    }
+
     let Some(settings) = &template.print_settings else {
         return;
     };
