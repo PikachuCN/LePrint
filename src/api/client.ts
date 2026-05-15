@@ -9,6 +9,7 @@ import type {
   LabelTemplate,
   OpenPrinterDialogResponse,
   PrintHistoryResponse,
+  PrintJobStatusResponse,
   PrinterCalibration,
   PrinterCapabilities,
   PrinterListResponse,
@@ -275,6 +276,14 @@ export async function createPrintJob(
     throw new Error(await responseErrorMessage(response, `创建打印任务失败：${response.status}`));
   }
   return response.json() as Promise<CreatePrintJobResponse>;
+}
+
+export async function getPrintJob(jobId: string): Promise<PrintJobStatusResponse> {
+  const response = await fetch(`${baseUrl}/print/jobs/${encodeURIComponent(jobId)}`);
+  if (!response.ok) {
+    throw new Error(await responseErrorMessage(response, `读取打印任务失败：${response.status}`));
+  }
+  return response.json() as Promise<PrintJobStatusResponse>;
 }
 
 export async function printGdiSelfTest(

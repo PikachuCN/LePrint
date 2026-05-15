@@ -1090,7 +1090,12 @@ fn schemas() -> Value {
                 "templateId": { "type": "string" },
                 "html": { "type": "string" },
                 "css": { "type": "string" },
-                "copies": { "type": "integer", "minimum": 1, "default": 1 },
+                "copies": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "default": 1,
+                    "description": "每条 data 打印几份，最终标签张数为 data.length * copies。"
+                },
                 "data": {
                     "type": "array",
                     "items": { "type": "object", "additionalProperties": true }

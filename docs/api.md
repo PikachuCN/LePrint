@@ -776,7 +776,7 @@ Content-Type: application/json
 
 ## POST /print/jobs
 
-创建打印任务。当前版本会先写入内存任务队列并立即返回 `queued`，后台执行渲染、BitmapOps 和 Windows GDI 打印；进度会通过 WebSocket 推送并写入历史记录。`data` 是数组，传入多条对象时会按顺序批量渲染和打印。
+创建打印任务。当前版本会先写入内存任务队列并立即返回 `queued`，后台执行渲染、BitmapOps 和 Windows GDI 打印；进度会通过 WebSocket 推送并写入历史记录。`data` 是数组，传入多条对象时会按顺序批量渲染和打印。`copies` 表示每条数据打印几份，因此最终标签张数为 `data.length * copies`。
 
 请求示例：
 
@@ -790,12 +790,17 @@ Content-Type: application/json
 {
   "printerName": "Microsoft Print to PDF",
   "templateId": "asset-50x30",
-  "copies": 1,
+  "copies": 2,
   "data": [
     {
       "assetCode": "FA-2026-0001",
       "assetName": "ThinkPad X1",
       "department": "IT 部门"
+    },
+    {
+      "assetCode": "FA-2026-0002",
+      "assetName": "显示器 27 寸",
+      "department": "财务部"
     }
   ],
   "options": {
@@ -813,6 +818,8 @@ Content-Type: application/json
   }
 }
 ```
+
+上面的示例会打印 `2 条数据 * 2 份 = 4 张标签`。如果只传入一个对象，也建议包在数组中；本地 UI 的“批量打印”页面允许粘贴对象数组并设置每条份数。
 
 直接传 HTML 的请求示例：
 

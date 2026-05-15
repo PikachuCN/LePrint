@@ -362,6 +362,17 @@ body {
     monospace;
 }
 
+.batch-panel {
+  margin-bottom: 16px;
+}
+
+.batch-data-textarea textarea {
+  font-family:
+    "JetBrains Mono",
+    Consolas,
+    monospace;
+}
+
 .settings-form {
   max-width: 520px;
 }

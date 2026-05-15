@@ -17,12 +17,14 @@ import {
   IconRobot,
   IconSettings,
   IconStorage,
+  IconThunderbolt,
 } from '@arco-design/web-react/icon';
 import type { ReactNode } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { getHealth } from './api/client';
 import {
   Dashboard,
+  BatchPrint,
   DebugPrint,
   PrintHistory,
   PrinterList,
@@ -39,6 +41,7 @@ type PageKey =
   | 'printers'
   | 'templates'
   | 'editor'
+  | 'batch'
   | 'history'
   | 'settings'
   | 'debug';
@@ -48,6 +51,7 @@ const pageTitles: Record<PageKey, string> = {
   printers: '打印机',
   templates: '模板',
   editor: '模板编辑器',
+  batch: '批量打印',
   history: '打印历史',
   settings: '设置',
   debug: '打印调试',
@@ -58,6 +62,7 @@ const pageMap: Record<PageKey, ReactNode> = {
   printers: <PrinterList />,
   templates: <TemplateList />,
   editor: <TemplateEditor />,
+  batch: <BatchPrint />,
   history: <PrintHistory />,
   settings: <Settings />,
   debug: <DebugPrint />,
@@ -75,6 +80,7 @@ function App() {
       { key: 'printers', label: '打印机', icon: <IconPrinter /> },
       { key: 'templates', label: '模板', icon: <IconFile /> },
       { key: 'editor', label: '编辑器', icon: <IconRobot /> },
+      { key: 'batch', label: '批量打印', icon: <IconThunderbolt /> },
       { key: 'history', label: '打印历史', icon: <IconStorage /> },
       { key: 'settings', label: '设置', icon: <IconSettings /> },
       { key: 'debug', label: '调试校准', icon: <IconBug /> },

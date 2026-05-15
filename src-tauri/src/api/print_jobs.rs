@@ -160,11 +160,9 @@ pub async fn enqueue_print_job(
             "请先选择打印机，或在模板中保存默认打印机".to_string(),
         ));
     }
-    let items = if request.data.is_empty() {
-        vec![json!({})]
-    } else {
-        request.data.clone()
-    };
+    validate_copies(request.copies)
+        .map_err(|message| api_error(StatusCode::BAD_REQUEST, ErrorCode::InvalidData, message))?;
+    let items = normalize_print_data(&request.data);
     let job_id = format!("job_{}", Utc::now().timestamp_millis());
     let created_at = Utc::now().to_rfc3339();
     let request_json = serde_json::to_string(&request).map_err(|error| {
@@ -183,7 +181,7 @@ pub async fn enqueue_print_job(
             total_items: items.len(),
             rendered_items: 0,
             printed_items: 0,
-            copies: request.copies.max(1),
+            copies: request.copies,
             request_json: request_json.clone(),
             error_json: None,
             created_at: created_at.clone(),
@@ -194,7 +192,7 @@ pub async fn enqueue_print_job(
         .job_queue
         .insert(job_id.clone(), request.printer_name.clone(), items.len());
     let total_items = items.len();
-    let copies = request.copies.max(1);
+    let copies = request.copies;
 
     publish_event(
         &state,
@@ -225,6 +223,22 @@ pub async fn enqueue_print_job(
         total_items,
         copies,
     }))
+}
+
+fn validate_copies(copies: u32) -> Result<(), String> {
+    if copies == 0 {
+        return Err("打印份数必须大于 0".to_string());
+    }
+
+    Ok(())
+}
+
+fn normalize_print_data(data: &[Value]) -> Vec<Value> {
+    if data.is_empty() {
+        vec![json!({})]
+    } else {
+        data.to_vec()
+    }
 }
 
 fn run_print_job(
@@ -852,6 +866,20 @@ mod tests {
 
         assert!(template.print_settings.is_none());
         assert!(matches!(template.layout, LabelLayout { .. }));
+    }
+
+    #[test]
+    fn normalizes_empty_print_data_to_single_blank_item() {
+        let items = normalize_print_data(&[]);
+
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0], serde_json::json!({}));
+    }
+
+    #[test]
+    fn rejects_zero_copies() {
+        assert!(validate_copies(0).is_err());
+        assert!(validate_copies(1).is_ok());
     }
 
     fn print_request_without_options() -> CreatePrintJobRequest {
