@@ -414,7 +414,12 @@ Host: 127.0.0.1:17888
         "paperName": "80mm x 40mm",
         "paperWidthMm": 80,
         "paperHeightMm": 40,
-        "dpi": 300
+        "dpi": 300,
+        "scaleX": 1,
+        "scaleY": 1,
+        "placement": "center",
+        "offsetXmm": 0.2,
+        "offsetYmm": -0.1
       },
       "testData": [
         {
@@ -472,7 +477,12 @@ Host: 127.0.0.1:17888
         "paperName": "80mm x 40mm",
         "paperWidthMm": 80,
         "paperHeightMm": 40,
-        "dpi": 300
+        "dpi": 300,
+        "scaleX": 1,
+        "scaleY": 1,
+        "placement": "center",
+        "offsetXmm": 0.2,
+        "offsetYmm": -0.1
       },
       "testData": [
         {
@@ -538,7 +548,12 @@ Content-Type: application/json
         "paperName": "80mm x 40mm",
         "paperWidthMm": 80,
         "paperHeightMm": 40,
-        "dpi": 300
+        "dpi": 300,
+        "scaleX": 1,
+        "scaleY": 1,
+        "placement": "center",
+        "offsetXmm": 0.2,
+        "offsetYmm": -0.1
       },
       "testData": [
         {
@@ -906,6 +921,8 @@ Content-Type: application/json
 `printerName` 通常应由调用方显式传入；如果使用 `templateId` 且请求中省略或传入空字符串，后端会尝试使用模板 `printSettings.printerName`。如果模板也没有默认打印机，则返回 `INVALID_DATA`。
 
 `options.paper` 是本次打印任务的目标纸张尺寸，不会改变模板尺寸。打印链路会先按模板自身物理尺寸渲染标签图，再应用裁剪、旋转、镜像、缩放，最后贴放到最终纸张位图。显式传入 `options.paper` 时，校准缩放不会改变纸张宽高；若未传 `options.paper`，并且模板保存了 `printSettings.paperWidthMm / paperHeightMm`，后端会优先使用模板默认纸张；如果两者都没有，后端按旋转/缩放后的标签外接尺寸推导纸张。
+
+模板也可以保存默认校准参数：`printSettings.scaleX`、`printSettings.scaleY`、`printSettings.placement`、`printSettings.offsetXmm` 和 `printSettings.offsetYmm`。打印请求未显式传入对应 `options` 字段时，后端会自动套用模板默认值；显式请求仍然优先。模板编辑器预览、测试打印、调试校准页和批量打印页都会使用这组默认值。
 
 `options.placement` 表示标签图贴放到最终纸张画布的基准位置，默认 `topLeft`。当标签小于纸张时，可以传 `center` 居中、`bottomRight` 靠右下等；`offsetXmm / offsetYmm` 会在该位置基础上继续偏移。若标签和纸张同尺寸，偏移会表现为边缘裁切，建议用比标签更大的纸张或开启调试网格观察。
 

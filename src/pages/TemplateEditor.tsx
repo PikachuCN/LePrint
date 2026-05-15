@@ -55,6 +55,7 @@ import {
 } from '../api/printerPaper';
 import type {
   LabelTemplate,
+  PrintPlacement,
   PrinterCapabilities,
   PrinterInfo,
   PrinterPaper,
@@ -68,6 +69,17 @@ const canvasReservedHeightPx = 24;
 const minComponentSizeMm = 2;
 const defaultColor = '#000000';
 const defaultBackground = '#ffffff';
+const placementOptions: Array<{ value: PrintPlacement; label: string }> = [
+  { value: 'topLeft', label: '左上' },
+  { value: 'topCenter', label: '上中' },
+  { value: 'topRight', label: '右上' },
+  { value: 'middleLeft', label: '左中' },
+  { value: 'center', label: '居中' },
+  { value: 'middleRight', label: '右中' },
+  { value: 'bottomLeft', label: '左下' },
+  { value: 'bottomCenter', label: '下中' },
+  { value: 'bottomRight', label: '右下' },
+];
 const fallbackTestData = [
   {
     assetCode: 'FA-2026-0001',
@@ -165,6 +177,11 @@ export function TemplateEditor() {
     () => resolveTemplatePrintPaper(activeTemplate?.printSettings, paperOptions, recommendedPrintPaper),
     [activeTemplate?.printSettings, paperOptions, recommendedPrintPaper],
   );
+  const templatePrintPlacement = activeTemplate?.printSettings?.placement ?? 'topLeft';
+  const templatePrintScaleX = activeTemplate?.printSettings?.scaleX ?? 1;
+  const templatePrintScaleY = activeTemplate?.printSettings?.scaleY ?? 1;
+  const templatePrintOffsetXmm = activeTemplate?.printSettings?.offsetXmm ?? 0;
+  const templatePrintOffsetYmm = activeTemplate?.printSettings?.offsetYmm ?? 0;
   const templatePrintDpi = toSupportedDpi(
     activeTemplate?.printSettings?.dpi ?? capabilities?.dpi.x ?? activeTemplate?.size.dpi,
     activeTemplate?.size.dpi ?? 203,
@@ -365,9 +382,14 @@ export function TemplateEditor() {
         options: {
           debugGrid: false,
           paper: {
-            widthMm: previewPaper.widthMm,
-            heightMm: previewPaper.heightMm,
+            widthMm: printPaper.widthMm,
+            heightMm: printPaper.heightMm,
           },
+          scaleX: templatePrintScaleX,
+          scaleY: templatePrintScaleY,
+          placement: templatePrintPlacement,
+          offsetXmm: templatePrintOffsetXmm,
+          offsetYmm: templatePrintOffsetYmm,
         },
       });
       setPreviewUrl(response.dataUrl);
@@ -418,6 +440,11 @@ export function TemplateEditor() {
           rotation: activeTemplate.layout.rotation,
           mirrorX: activeTemplate.layout.mirrorX,
           mirrorY: activeTemplate.layout.mirrorY,
+          scaleX: templatePrintScaleX,
+          scaleY: templatePrintScaleY,
+          placement: templatePrintPlacement,
+          offsetXmm: templatePrintOffsetXmm,
+          offsetYmm: templatePrintOffsetYmm,
         },
       });
       Message.success(`测试打印任务已提交：${job.jobId}，共 ${job.totalItems} 条数据`);
@@ -975,6 +1002,11 @@ export function TemplateEditor() {
                   printPaper={printPaper}
                   recommendedPaper={recommendedPrintPaper}
                   printDpi={templatePrintDpi}
+                  printScaleX={templatePrintScaleX}
+                  printScaleY={templatePrintScaleY}
+                  printPlacement={templatePrintPlacement}
+                  printOffsetXmm={templatePrintOffsetXmm}
+                  printOffsetYmm={templatePrintOffsetYmm}
                   loadingPrinters={loadingPrinters}
                   loadingCapabilities={loadingCapabilities}
                   capabilities={capabilities}
@@ -1007,7 +1039,7 @@ export function TemplateEditor() {
         onCancel={() => setPreviewModalVisible(false)}
       >
         <Space wrap style={{ marginBottom: 12 }}>
-          <Tag color="blue">预览纸张 {paperLabel(previewPaper)}</Tag>
+          <Tag color="blue">预览纸张 {paperLabel(printPaper)}</Tag>
           <Tag color="green">DPI {activeTemplate?.size.dpi ?? '-'}</Tag>
         </Space>
         {previewUrl ? (
@@ -1344,6 +1376,11 @@ interface TemplateFieldsProps {
   printPaper: PrinterPaper;
   recommendedPaper: PrinterPaper;
   printDpi: 203 | 300 | 600;
+  printScaleX: number;
+  printScaleY: number;
+  printPlacement: PrintPlacement;
+  printOffsetXmm: number;
+  printOffsetYmm: number;
   loadingPrinters: boolean;
   loadingCapabilities: boolean;
   capabilities: PrinterCapabilities | null;
@@ -1363,6 +1400,11 @@ function TemplateFields({
   printPaper,
   recommendedPaper,
   printDpi,
+  printScaleX,
+  printScaleY,
+  printPlacement,
+  printOffsetXmm,
+  printOffsetYmm,
   loadingPrinters,
   loadingCapabilities,
   capabilities,
@@ -1484,6 +1526,80 @@ function TemplateFields({
           <Select.Option value={600}>600</Select.Option>
         </Select>
       </FieldLabel>
+      <Grid.Row gutter={[8, 8]}>
+        <Grid.Col span={12}>
+          <FieldLabel label="X 缩放">
+            <InputNumber
+              value={printScaleX}
+              min={0.1}
+              max={5}
+              step={0.01}
+              precision={4}
+              onChange={(value) => updatePrintSettings({ scaleX: Number(value ?? 1) })}
+            />
+          </FieldLabel>
+        </Grid.Col>
+        <Grid.Col span={12}>
+          <FieldLabel label="Y 缩放">
+            <InputNumber
+              value={printScaleY}
+              min={0.1}
+              max={5}
+              step={0.01}
+              precision={4}
+              onChange={(value) => updatePrintSettings({ scaleY: Number(value ?? 1) })}
+            />
+          </FieldLabel>
+        </Grid.Col>
+        <Grid.Col span={12}>
+          <FieldLabel label="X 偏移 mm">
+            <InputNumber
+              value={printOffsetXmm}
+              min={-200}
+              max={200}
+              step={0.1}
+              precision={3}
+              onChange={(value) => updatePrintSettings({ offsetXmm: Number(value ?? 0) })}
+            />
+          </FieldLabel>
+        </Grid.Col>
+        <Grid.Col span={12}>
+          <FieldLabel label="Y 偏移 mm">
+            <InputNumber
+              value={printOffsetYmm}
+              min={-200}
+              max={200}
+              step={0.1}
+              precision={3}
+              onChange={(value) => updatePrintSettings({ offsetYmm: Number(value ?? 0) })}
+            />
+          </FieldLabel>
+        </Grid.Col>
+      </Grid.Row>
+      <FieldLabel label="贴放位置">
+        <Select
+          value={printPlacement}
+          onChange={(value) => updatePrintSettings({ placement: value as PrintPlacement })}
+        >
+          {placementOptions.map((option) => (
+            <Select.Option key={option.value} value={option.value}>
+              {option.label}
+            </Select.Option>
+          ))}
+        </Select>
+      </FieldLabel>
+      <Button
+        size="small"
+        onClick={() => updatePrintSettings({
+          scaleX: 1,
+          scaleY: 1,
+          offsetXmm: 0,
+          offsetYmm: 0,
+          placement: 'topLeft',
+        })}
+      >
+        重置模板校准
+      </Button>
     </Space>
   );
 }
@@ -2103,6 +2219,21 @@ function cleanPrintSettings(settings: TemplatePrintSettings): TemplatePrintSetti
   }
   if (settings.dpi) {
     next.dpi = settings.dpi;
+  }
+  if (typeof settings.scaleX === 'number' && Number.isFinite(settings.scaleX) && settings.scaleX > 0) {
+    next.scaleX = settings.scaleX;
+  }
+  if (typeof settings.scaleY === 'number' && Number.isFinite(settings.scaleY) && settings.scaleY > 0) {
+    next.scaleY = settings.scaleY;
+  }
+  if (settings.placement?.trim()) {
+    next.placement = settings.placement;
+  }
+  if (typeof settings.offsetXmm === 'number' && Number.isFinite(settings.offsetXmm)) {
+    next.offsetXmm = roundMm(settings.offsetXmm);
+  }
+  if (typeof settings.offsetYmm === 'number' && Number.isFinite(settings.offsetYmm)) {
+    next.offsetYmm = roundMm(settings.offsetYmm);
   }
   return Object.keys(next).length ? next : undefined;
 }

@@ -26,6 +26,7 @@ import {
   printGdiSelfTest,
   previewTemplate,
   saveCalibration,
+  saveTemplate,
 } from '../api/client';
 import {
   buildPaperOptions,
@@ -389,7 +390,42 @@ export function DebugPrint() {
         updatedAt: new Date().toISOString(),
       });
       setCalibration(response);
-      Message.success('校准参数已保存');
+      if (selectedTemplate) {
+        const updatedAt = new Date().toISOString();
+        const nextPrintSettings = {
+          ...(selectedTemplate.printSettings ?? {}),
+          printerName: calibration.printerName,
+          paperId: selectedPaper.id,
+          paperName: selectedPaper.name,
+          paperWidthMm: selectedPaper.widthMm,
+          paperHeightMm: selectedPaper.heightMm,
+          dpi: calibration.dpi,
+          scaleX: calibration.scaleX,
+          scaleY: calibration.scaleY,
+          placement: calibration.placement,
+          offsetXmm: calibration.offsetXmm,
+          offsetYmm: calibration.offsetYmm,
+        };
+        await saveTemplate({
+          ...selectedTemplate,
+          printSettings: nextPrintSettings,
+          updatedAt,
+        });
+        setTemplates((current) =>
+          current.map((template) =>
+            template.id === selectedTemplate.id
+              ? {
+                  ...template,
+                  printSettings: nextPrintSettings,
+                  updatedAt,
+                }
+              : template,
+          ),
+        );
+        Message.success('校准参数已保存，并同步写入模板默认打印设置');
+      } else {
+        Message.success('校准参数已保存');
+      }
     } catch (error) {
       Message.error(error instanceof Error ? error.message : '保存校准参数失败');
     } finally {
@@ -442,11 +478,11 @@ export function DebugPrint() {
         printerName: settings?.printerName?.trim() || current.printerName,
         paperKey: paperId,
         dpi: nextDpi,
-        offsetXmm: 0,
-        offsetYmm: 0,
-        scaleX: 1,
-        scaleY: 1,
-        placement: 'topLeft' as PrintPlacement,
+        offsetXmm: settings?.offsetXmm ?? 0,
+        offsetYmm: settings?.offsetYmm ?? 0,
+        scaleX: settings?.scaleX ?? 1,
+        scaleY: settings?.scaleY ?? 1,
+        placement: settings?.placement ?? 'topLeft',
         rotation: templateRotation,
         mirrorX: templateMirrorX,
         mirrorY: templateMirrorY,
@@ -1043,6 +1079,11 @@ function templateCalibrationDefaults(template: LabelTemplate | undefined): Parti
     rotation: template.layout.rotation ?? 0,
     mirrorX: template.layout.mirrorX ?? false,
     mirrorY: template.layout.mirrorY ?? false,
+    offsetXmm: template.printSettings?.offsetXmm ?? 0,
+    offsetYmm: template.printSettings?.offsetYmm ?? 0,
+    scaleX: template.printSettings?.scaleX ?? 1,
+    scaleY: template.printSettings?.scaleY ?? 1,
+    placement: template.printSettings?.placement ?? 'topLeft',
   };
 }
 

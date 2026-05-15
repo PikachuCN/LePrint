@@ -131,6 +131,7 @@ export function BatchPrint() {
     [capabilities, recommendedPaper],
   );
   const selectedPaper = findPaperById(paperOptions, paperId) ?? recommendedPaper;
+  const templatePrintSettings = selectedTemplate?.printSettings;
   const parsedData = useMemo(() => parseBatchData(dataText), [dataText]);
   const totalLabels = parsedData.ok ? parsedData.items.length * copies : 0;
   const selectedPrinter = printers.find((printer) => printer.name === printerName);
@@ -235,6 +236,11 @@ export function BatchPrint() {
           rotation: selectedTemplate.layout.rotation,
           mirrorX: selectedTemplate.layout.mirrorX,
           mirrorY: selectedTemplate.layout.mirrorY,
+          scaleX: templatePrintSettings?.scaleX,
+          scaleY: templatePrintSettings?.scaleY,
+          placement: templatePrintSettings?.placement,
+          offsetXmm: templatePrintSettings?.offsetXmm,
+          offsetYmm: templatePrintSettings?.offsetYmm,
           submitMode,
         },
       });

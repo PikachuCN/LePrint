@@ -942,7 +942,12 @@ fn schemas() -> Value {
                 "paperName": { "type": "string" },
                 "paperWidthMm": { "type": "number", "exclusiveMinimum": 0 },
                 "paperHeightMm": { "type": "number", "exclusiveMinimum": 0 },
-                "dpi": { "type": "integer", "enum": [203, 300, 600] }
+                "dpi": { "type": "integer", "enum": [203, 300, 600] },
+                "scaleX": { "type": "number", "exclusiveMinimum": 0 },
+                "scaleY": { "type": "number", "exclusiveMinimum": 0 },
+                "placement": { "$ref": "#/components/schemas/PrintPlacement" },
+                "offsetXmm": { "type": "number" },
+                "offsetYmm": { "type": "number" }
             }
         },
         "LabelSize": {

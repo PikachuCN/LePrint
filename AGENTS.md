@@ -106,7 +106,8 @@
 9. 当前正常打印依赖 `OpenPrinterW / DocumentPropertiesW / DEVMODE / CreateDCW / StartDocW / StartPage / StretchDIBits / EndPage / EndDoc` 这条路径；如果要改 `src-tauri/src/print/windows_gdi.rs`，必须先确认不会破坏已修复的白纸、纯黑、自定义纸张、旋转和第二次打印问题。
 10. 打印任务必须在绘制失败时中止 GDI 文档，不能继续 `EndDoc` 伪装成功，避免打印机队列留下错误状态并影响第二次打印。
 11. 调试校准页导出的最终 PNG 和真正送入打印机的最终位图必须保持同源；排查打印问题时优先对比 `%TEMP%/LabelPrintServer/` 中保存的打印前 PNG、GDI 自检页和真实打印结果。
-12. 后续修改打印核心前至少执行 `cargo test --manifest-path src-tauri/Cargo.toml`、`powershell -ExecutionPolicy Bypass -File scripts\build-portable.ps1`，并手动验证“生成预览、导出最终 PNG、GDI 自检页、打印校准页、旋转 90° 标签打印”。
+12. 模板 `printSettings` 不只保存打印机、纸张和 DPI，也保存默认校准参数：`scaleX`、`scaleY`、`placement`、`offsetXmm`、`offsetYmm`。模板编辑器预览、测试打印、调试校准、批量打印和第三方只传 `templateId` 的打印请求都必须默认套用这些参数；只有请求显式传入对应 `options` 时才覆盖模板默认值。
+13. 后续修改打印核心前至少执行 `cargo test --manifest-path src-tauri/Cargo.toml`、`powershell -ExecutionPolicy Bypass -File scripts\build-portable.ps1`，并手动验证“生成预览、导出最终 PNG、GDI 自检页、打印校准页、旋转 90° 标签打印”。
 
 ## 12. 单文件 exe 交付规范
 

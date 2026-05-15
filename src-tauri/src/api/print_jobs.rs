@@ -653,6 +653,21 @@ fn apply_template_print_defaults(template: &LabelTemplate, request: &mut CreateP
             });
         }
     }
+    if request.options.scale_x.is_none() {
+        request.options.scale_x = settings.scale_x;
+    }
+    if request.options.scale_y.is_none() {
+        request.options.scale_y = settings.scale_y;
+    }
+    if request.options.placement.is_none() {
+        request.options.placement = settings.placement.clone();
+    }
+    if request.options.offset_x_mm.is_none() {
+        request.options.offset_x_mm = settings.offset_x_mm;
+    }
+    if request.options.offset_y_mm.is_none() {
+        request.options.offset_y_mm = settings.offset_y_mm;
+    }
 }
 
 fn bitmap_options(options: &PrintJobOptions) -> BitmapTransformOptions {

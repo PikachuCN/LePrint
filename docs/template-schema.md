@@ -34,7 +34,12 @@
     "paperName": "80mm x 40mm",
     "paperWidthMm": 80,
     "paperHeightMm": 40,
-    "dpi": 300
+    "dpi": 300,
+    "scaleX": 1,
+    "scaleY": 1,
+    "placement": "topLeft",
+    "offsetXmm": 0,
+    "offsetYmm": 0
   },
   "testData": [
     {
@@ -76,7 +81,7 @@ px = mm / 25.4 * dpi
 
 ## 模板默认打印设置
 
-`printSettings` 用于把模板和常用打印机、纸张、DPI 绑定起来。编辑器测试打印会默认使用这组设置；第三方通过 `/print/jobs` 只传 `templateId` 且未传 `options.paper` 或 `options.dpi` 时，后端也会从模板中补齐。
+`printSettings` 用于把模板和常用打印机、纸张、DPI、缩放、偏移和贴放位置绑定起来。编辑器预览、编辑器测试打印、调试校准页和批量打印会默认使用这组设置；第三方通过 `/print/jobs` 只传 `templateId` 且未显式传对应 `options` 字段时，后端也会从模板中补齐。
 
 ```json
 {
@@ -86,7 +91,12 @@ px = mm / 25.4 * dpi
     "paperName": "80mm x 40mm",
     "paperWidthMm": 80,
     "paperHeightMm": 40,
-    "dpi": 300
+    "dpi": 300,
+    "scaleX": 1,
+    "scaleY": 1,
+    "placement": "center",
+    "offsetXmm": 0.2,
+    "offsetYmm": -0.1
   }
 }
 ```
@@ -97,8 +107,11 @@ px = mm / 25.4 * dpi
 - `paperId` / `paperName`：来源于打印机驱动纸张或应用内推荐纸张，用于编辑器回显和匹配纸张。
 - `paperWidthMm` / `paperHeightMm`：最终打印纸张尺寸，必须同时填写且大于 `0mm`。
 - `dpi`：默认打印渲染 DPI，仅允许 `203`、`300`、`600`。建议跟目标打印机 DPI 一致，例如 300dpi 标签机使用 `300`。
+- `scaleX` / `scaleY`：标签图贴到纸张画布前的缩放比例，必须大于 `0`。
+- `placement`：标签图在最终纸张画布中的基准位置，支持九宫格位置，例如 `topLeft`、`center`、`bottomRight`。
+- `offsetXmm` / `offsetYmm`：在 `placement` 基准位置上继续微调的毫米偏移。
 
-显式请求参数优先级高于模板默认值：`/print/jobs` 中传入的 `options.paper` 和 `options.dpi` 会覆盖 `printSettings`。如果两者都没有，后端才按模板旋转和缩放后的外接尺寸推导纸张，并尝试读取打印机 DPI。
+显式请求参数优先级高于模板默认值：`/print/jobs` 中传入的 `options.paper`、`options.dpi`、`options.scaleX`、`options.scaleY`、`options.placement`、`options.offsetXmm` 和 `options.offsetYmm` 会覆盖 `printSettings` 中的同名语义。没有显式传入时，后端才按模板默认设置补齐；纸张仍缺省时才按模板旋转和缩放后的外接尺寸推导，并尝试读取打印机 DPI。
 
 ## 模板测试数据
 

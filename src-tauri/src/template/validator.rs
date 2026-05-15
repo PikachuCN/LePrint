@@ -42,7 +42,31 @@ fn validate_print_settings(template: &LabelTemplate) -> Result<(), String> {
         (Some(_), Some(_)) => Err("模板默认纸张尺寸必须大于 0mm".to_string()),
         (None, None) => Ok(()),
         _ => Err("模板默认纸张宽高必须同时填写".to_string()),
+    }?;
+
+    if settings.scale_x.is_some_and(|value| value <= 0.0)
+        || settings.scale_y.is_some_and(|value| value <= 0.0)
+    {
+        return Err("模板默认缩放必须大于 0".to_string());
     }
+    if let Some(placement) = settings.placement.as_deref() {
+        let allowed = [
+            "topLeft",
+            "topCenter",
+            "topRight",
+            "middleLeft",
+            "center",
+            "middleRight",
+            "bottomLeft",
+            "bottomCenter",
+            "bottomRight",
+        ];
+        if !allowed.contains(&placement) {
+            return Err("模板默认贴放位置不受支持".to_string());
+        }
+    }
+
+    Ok(())
 }
 
 fn validate_test_data(template: &LabelTemplate) -> Result<(), String> {
@@ -112,6 +136,7 @@ mod tests {
             paper_width_mm: Some(80.0),
             paper_height_mm: Some(40.0),
             dpi: Some(300),
+            ..TemplatePrintSettings::default()
         });
 
         assert!(validate_template(&template).is_ok());
@@ -141,6 +166,32 @@ mod tests {
         let error = validate_template(&template).expect_err("缺少纸张高度应该被拒绝");
 
         assert!(error.contains("纸张宽高必须同时填写"));
+    }
+
+    #[test]
+    fn rejects_invalid_template_print_settings_scale() {
+        let mut template = asset_50x30_template();
+        template.print_settings = Some(TemplatePrintSettings {
+            scale_x: Some(0.0),
+            ..TemplatePrintSettings::default()
+        });
+
+        let error = validate_template(&template).expect_err("非法缩放应该被拒绝");
+
+        assert!(error.contains("缩放"));
+    }
+
+    #[test]
+    fn rejects_invalid_template_print_settings_placement() {
+        let mut template = asset_50x30_template();
+        template.print_settings = Some(TemplatePrintSettings {
+            placement: Some("leftTop".to_string()),
+            ..TemplatePrintSettings::default()
+        });
+
+        let error = validate_template(&template).expect_err("非法贴放位置应该被拒绝");
+
+        assert!(error.contains("贴放位置"));
     }
 
     #[test]

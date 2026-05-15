@@ -85,6 +85,11 @@ pub struct TemplatePrintSettings {
     pub paper_width_mm: Option<f64>,
     pub paper_height_mm: Option<f64>,
     pub dpi: Option<u32>,
+    pub scale_x: Option<f64>,
+    pub scale_y: Option<f64>,
+    pub placement: Option<String>,
+    pub offset_x_mm: Option<f64>,
+    pub offset_y_mm: Option<f64>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

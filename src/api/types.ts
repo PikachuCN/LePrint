@@ -114,6 +114,11 @@ export interface TemplatePrintSettings {
   paperWidthMm?: number;
   paperHeightMm?: number;
   dpi?: 203 | 300 | 600;
+  scaleX?: number;
+  scaleY?: number;
+  placement?: PrintPlacement;
+  offsetXmm?: number;
+  offsetYmm?: number;
 }
 
 export interface TemplateListResponse {

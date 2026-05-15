@@ -362,7 +362,7 @@ fn template_not_found(template_id: &str) -> Response {
 
 async fn render_bitmap_for_request(
     state: &ApiState,
-    request: PreviewRequest,
+    mut request: PreviewRequest,
 ) -> Result<Bitmap, Response> {
     let template = match request.template {
         Some(mut template) => {
@@ -383,6 +383,7 @@ async fn render_bitmap_for_request(
     } else {
         request.data
     };
+    apply_template_preview_defaults(&template, &mut request.options);
 
     let _html = html_builder::build_label_html(&template, &data, request.options.debug_grid)
         .map_err(invalid_template)?;
@@ -455,5 +456,37 @@ fn bitmap_options(options: &PreviewOptions) -> BitmapTransformOptions {
             height_px: crop.height_px,
         }),
         debug_grid: options.debug_grid,
+    }
+}
+
+fn apply_template_preview_defaults(template: &LabelTemplate, options: &mut PreviewOptions) {
+    let Some(settings) = &template.print_settings else {
+        return;
+    };
+
+    if options.paper.is_none() {
+        if let (Some(width_mm), Some(height_mm)) =
+            (settings.paper_width_mm, settings.paper_height_mm)
+        {
+            options.paper = Some(PreviewPaper {
+                width_mm,
+                height_mm,
+            });
+        }
+    }
+    if options.scale_x.is_none() {
+        options.scale_x = settings.scale_x;
+    }
+    if options.scale_y.is_none() {
+        options.scale_y = settings.scale_y;
+    }
+    if options.placement.is_none() {
+        options.placement = settings.placement.clone();
+    }
+    if options.offset_x_mm.is_none() {
+        options.offset_x_mm = settings.offset_x_mm;
+    }
+    if options.offset_y_mm.is_none() {
+        options.offset_y_mm = settings.offset_y_mm;
     }
 }
