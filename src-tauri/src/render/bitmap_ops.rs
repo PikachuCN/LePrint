@@ -19,11 +19,47 @@ pub struct BitmapTransformOptions {
     pub mirror_y: bool,
     pub scale_x: f64,
     pub scale_y: f64,
+    pub placement: BitmapPlacement,
     pub offset_x_mm: f64,
     pub offset_y_mm: f64,
     pub paper: Option<BitmapPaper>,
     pub crop: Option<BitmapCrop>,
     pub debug_grid: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BitmapPlacement {
+    TopLeft,
+    TopCenter,
+    TopRight,
+    MiddleLeft,
+    Center,
+    MiddleRight,
+    BottomLeft,
+    BottomCenter,
+    BottomRight,
+}
+
+impl Default for BitmapPlacement {
+    fn default() -> Self {
+        Self::TopLeft
+    }
+}
+
+impl BitmapPlacement {
+    pub fn parse(value: Option<&str>) -> Self {
+        match value {
+            Some("topCenter") => Self::TopCenter,
+            Some("topRight") => Self::TopRight,
+            Some("middleLeft") => Self::MiddleLeft,
+            Some("center") => Self::Center,
+            Some("middleRight") => Self::MiddleRight,
+            Some("bottomLeft") => Self::BottomLeft,
+            Some("bottomCenter") => Self::BottomCenter,
+            Some("bottomRight") => Self::BottomRight,
+            _ => Self::TopLeft,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -48,6 +84,7 @@ impl Default for BitmapTransformOptions {
             mirror_y: false,
             scale_x: 1.0,
             scale_y: 1.0,
+            placement: BitmapPlacement::TopLeft,
             offset_x_mm: 0.0,
             offset_y_mm: 0.0,
             paper: None,
@@ -98,6 +135,7 @@ pub fn transform_bitmap(
     current = place_on_paper(
         &current,
         &paper,
+        options.placement,
         mm_to_signed_px(options.offset_x_mm, current.dpi_x),
         mm_to_signed_px(options.offset_y_mm, current.dpi_y),
     )?;
@@ -142,6 +180,7 @@ pub fn place_bitmap_on_paper(
     let mut current = place_on_paper(
         bitmap,
         &paper,
+        options.placement,
         mm_to_signed_px(options.offset_x_mm, bitmap.dpi_x),
         mm_to_signed_px(options.offset_y_mm, bitmap.dpi_y),
     )?;
@@ -334,6 +373,7 @@ fn scale(bitmap: &Bitmap, scale_x: f64, scale_y: f64) -> Result<Bitmap, String> 
 fn place_on_paper(
     bitmap: &Bitmap,
     paper: &BitmapPaper,
+    placement: BitmapPlacement,
     offset_x_px: i32,
     offset_y_px: i32,
 ) -> Result<Bitmap, String> {
@@ -348,10 +388,20 @@ fn place_on_paper(
         bitmap.dpi_y,
     );
 
+    let base_x = placement_base_offset(
+        output.width_px,
+        bitmap.width_px,
+        placement_axis_x(placement),
+    );
+    let base_y = placement_base_offset(
+        output.height_px,
+        bitmap.height_px,
+        placement_axis_y(placement),
+    );
     for y in 0..bitmap.height_px {
         for x in 0..bitmap.width_px {
-            let target_x = x as i32 + offset_x_px;
-            let target_y = y as i32 + offset_y_px;
+            let target_x = x as i32 + base_x + offset_x_px;
+            let target_y = y as i32 + base_y + offset_y_px;
             if target_x >= 0
                 && target_y >= 0
                 && target_x < output.width_px as i32
@@ -363,6 +413,50 @@ fn place_on_paper(
     }
 
     Ok(output)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PlacementAxis {
+    Start,
+    Center,
+    End,
+}
+
+fn placement_axis_x(placement: BitmapPlacement) -> PlacementAxis {
+    match placement {
+        BitmapPlacement::TopLeft | BitmapPlacement::MiddleLeft | BitmapPlacement::BottomLeft => {
+            PlacementAxis::Start
+        }
+        BitmapPlacement::TopCenter | BitmapPlacement::Center | BitmapPlacement::BottomCenter => {
+            PlacementAxis::Center
+        }
+        BitmapPlacement::TopRight | BitmapPlacement::MiddleRight | BitmapPlacement::BottomRight => {
+            PlacementAxis::End
+        }
+    }
+}
+
+fn placement_axis_y(placement: BitmapPlacement) -> PlacementAxis {
+    match placement {
+        BitmapPlacement::TopLeft | BitmapPlacement::TopCenter | BitmapPlacement::TopRight => {
+            PlacementAxis::Start
+        }
+        BitmapPlacement::MiddleLeft | BitmapPlacement::Center | BitmapPlacement::MiddleRight => {
+            PlacementAxis::Center
+        }
+        BitmapPlacement::BottomLeft
+        | BitmapPlacement::BottomCenter
+        | BitmapPlacement::BottomRight => PlacementAxis::End,
+    }
+}
+
+fn placement_base_offset(paper_px: u32, label_px: u32, axis: PlacementAxis) -> i32 {
+    let free = paper_px as i32 - label_px as i32;
+    match axis {
+        PlacementAxis::Start => 0,
+        PlacementAxis::Center => free / 2,
+        PlacementAxis::End => free,
+    }
 }
 
 fn crop_bitmap(bitmap: &Bitmap, crop: &BitmapCrop) -> Result<Bitmap, String> {
@@ -567,6 +661,53 @@ mod tests {
         assert_eq!(
             red_values(&placed),
             vec![255, 1, 2, 255, 255, 3, 4, 255, 255, 5, 6, 255]
+        );
+    }
+
+    #[test]
+    fn places_label_at_selected_paper_position() {
+        let bitmap = sample_bitmap_2x3();
+        let placed = transform_bitmap(
+            &bitmap,
+            &BitmapTransformOptions {
+                paper: Some(BitmapPaper {
+                    width_mm: 101.6,
+                    height_mm: 76.2,
+                }),
+                placement: BitmapPlacement::BottomRight,
+                ..BitmapTransformOptions::default()
+            },
+        )
+        .expect("贴放位置应影响纸张画布落点");
+
+        assert_eq!(placed.width_px, 4);
+        assert_eq!(placed.height_px, 3);
+        assert_eq!(
+            red_values(&placed),
+            vec![255, 255, 1, 2, 255, 255, 3, 4, 255, 255, 5, 6]
+        );
+    }
+
+    #[test]
+    fn offsets_are_applied_after_placement() {
+        let bitmap = sample_bitmap_2x3();
+        let placed = transform_bitmap(
+            &bitmap,
+            &BitmapTransformOptions {
+                paper: Some(BitmapPaper {
+                    width_mm: 101.6,
+                    height_mm: 76.2,
+                }),
+                placement: BitmapPlacement::Center,
+                offset_x_mm: 25.4,
+                ..BitmapTransformOptions::default()
+            },
+        )
+        .expect("偏移应在贴放位置基础上继续微调");
+
+        assert_eq!(
+            red_values(&placed),
+            vec![255, 255, 1, 2, 255, 255, 3, 4, 255, 255, 5, 6]
         );
     }
 

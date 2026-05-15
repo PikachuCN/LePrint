@@ -32,6 +32,7 @@
 - `offsetYmm`
 - `scaleX`
 - `scaleY`
+- `placement`
 - `rotation`
 - `mirrorX`
 - `mirrorY`
@@ -43,7 +44,7 @@
 1. 按模板尺寸渲染源标签位图。
 2. 对源标签位图执行裁剪、镜像、旋转、缩放。
 3. 按纸张尺寸创建固定大小的白底最终位图。
-4. 按 `offsetXmm`、`offsetYmm` 把标签图贴放到纸张位图。
+4. 按 `placement` 选择标签图在纸张位图上的九宫格基准位置，再按 `offsetXmm`、`offsetYmm` 做毫米级微调。
 5. 在最终纸张位图上绘制调试网格。
 6. 预览、导出 PNG 和 GDI 打印都使用这张最终纸张位图。
 
@@ -53,7 +54,7 @@
 - `templateId` 使用内置 `asset-50x30`。
 - `debugGrid` 跟随页面上的“网格 / 无网格”开关。
 - `paper` 使用当前下拉选择的纸张尺寸。
-- `rotation`、`mirrorX`、`mirrorY`、`scaleX`、`scaleY`、`offsetXmm`、`offsetYmm` 使用当前表单值。
+- `rotation`、`mirrorX`、`mirrorY`、`scaleX`、`scaleY`、`placement`、`offsetXmm`、`offsetYmm` 使用当前表单值。
 
 校准页进入同一套队列、渲染、BitmapOps 和 Windows GDI 打印链路，不走浏览器 `print()`。
 
@@ -63,4 +64,6 @@
 %TEMP%/LabelPrintServer/
 ```
 
-建议在调整 `offsetXmm`、`offsetYmm`、`scaleX`、`scaleY`、`rotation`、`mirrorX`、`mirrorY` 时同时保存最终 PNG，用于和实际打印结果对照。
+当标签和纸张同尺寸时，`offsetXmm`、`offsetYmm` 会让内容向纸外裁切，肉眼可能只看到边缘变化；当标签小于纸张时，建议先用 `placement` 选择左上、居中、右下等基准位置，再用偏移做细调。
+
+建议在调整 `placement`、`offsetXmm`、`offsetYmm`、`scaleX`、`scaleY`、`rotation`、`mirrorX`、`mirrorY` 时同时保存最终 PNG，用于和实际打印结果对照。

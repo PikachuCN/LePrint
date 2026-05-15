@@ -981,10 +981,26 @@ fn schemas() -> Value {
                 "mirrorY": { "type": "boolean" },
                 "scaleX": { "type": "number" },
                 "scaleY": { "type": "number" },
+                "placement": { "$ref": "#/components/schemas/PrintPlacement" },
                 "offsetXmm": { "type": "number" },
                 "offsetYmm": { "type": "number" },
                 "crop": { "$ref": "#/components/schemas/PreviewCrop" }
             }
+        },
+        "PrintPlacement": {
+            "type": "string",
+            "enum": [
+                "topLeft",
+                "topCenter",
+                "topRight",
+                "middleLeft",
+                "center",
+                "middleRight",
+                "bottomLeft",
+                "bottomCenter",
+                "bottomRight"
+            ],
+            "description": "标签图贴放到最终纸张画布时的基准位置，offsetXmm / offsetYmm 在该基准上继续微调。"
         },
         "PreviewCrop": {
             "type": "object",
@@ -1127,6 +1143,7 @@ fn schemas() -> Value {
                 "offsetYmm": { "type": "number" },
                 "scaleX": { "type": "number" },
                 "scaleY": { "type": "number" },
+                "placement": { "$ref": "#/components/schemas/PrintPlacement" },
                 "rotation": { "type": "integer", "enum": [0, 90, 180, 270] },
                 "mirrorX": { "type": "boolean" },
                 "mirrorY": { "type": "boolean" },

@@ -21,7 +21,7 @@ use crate::{
     render::{
         bitmap_ops::{
             bitmap_to_png_bytes, place_bitmap_on_paper, recommended_paper_for_template,
-            transform_bitmap_without_paper, Bitmap, BitmapCrop, BitmapPaper,
+            transform_bitmap_without_paper, Bitmap, BitmapCrop, BitmapPaper, BitmapPlacement,
             BitmapTransformOptions,
         },
         webview_capture::render_preview_bitmap,
@@ -58,6 +58,7 @@ pub struct PrintJobOptions {
     pub mirror_y: Option<bool>,
     pub scale_x: Option<f64>,
     pub scale_y: Option<f64>,
+    pub placement: Option<String>,
     pub offset_x_mm: Option<f64>,
     pub offset_y_mm: Option<f64>,
     pub crop: Option<templates::PreviewCrop>,
@@ -611,6 +612,7 @@ fn bitmap_options(options: &PrintJobOptions) -> BitmapTransformOptions {
         mirror_y: options.mirror_y.unwrap_or(false),
         scale_x: options.scale_x.unwrap_or(1.0),
         scale_y: options.scale_y.unwrap_or(1.0),
+        placement: BitmapPlacement::parse(options.placement.as_deref()),
         offset_x_mm: options.offset_x_mm.unwrap_or(0.0),
         offset_y_mm: options.offset_y_mm.unwrap_or(0.0),
         paper: resolved_paper,

@@ -144,6 +144,7 @@ export interface TemplatePreviewRequest {
     mirrorY?: boolean;
     scaleX?: number;
     scaleY?: number;
+    placement?: PrintPlacement;
     offsetXmm?: number;
     offsetYmm?: number;
     paper?: {
@@ -179,6 +180,7 @@ export interface PrinterCalibration {
   offsetYmm: number;
   scaleX: number;
   scaleY: number;
+  placement: PrintPlacement;
   rotation: 0 | 90 | 180 | 270;
   mirrorX: boolean;
   mirrorY: boolean;
@@ -195,6 +197,17 @@ export type PrintJobStatus =
   | 'cancelled';
 
 export type PrintSubmitMode = 'compatibility' | 'bitmapOnly' | 'monochromeOnly';
+
+export type PrintPlacement =
+  | 'topLeft'
+  | 'topCenter'
+  | 'topRight'
+  | 'middleLeft'
+  | 'center'
+  | 'middleRight'
+  | 'bottomLeft'
+  | 'bottomCenter'
+  | 'bottomRight';
 
 export interface PrintHistoryItem {
   id: number;

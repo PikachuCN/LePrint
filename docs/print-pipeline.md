@@ -21,6 +21,7 @@ Template/Data → HTML → WebView2 隐藏渲染 → Bitmap 位图 → 旋转/�
 - `mirrorY`
 - `scaleX`
 - `scaleY`
+- `placement`
 - `offsetXmm`
 - `offsetYmm`
 - `crop`
@@ -31,7 +32,7 @@ Template/Data → HTML → WebView2 隐藏渲染 → Bitmap 位图 → 旋转/�
 1. 预览按模板 `size.widthMm / size.heightMm / size.dpi` 渲染源标签位图；真实打印优先按 `options.dpi` 渲染，未指定时读取目标打印机 DPI，最后才回退模板 DPI。这样 203dpi 模板打印到 300dpi 标签机时，会直接生成 300dpi 位图，避免最终 GDI 阶段把 203dpi 位图放大导致文字、二维码和条码边缘变糊。
 2. 对源标签位图执行 `crop`、`mirrorX`、`mirrorY`、`rotation`、`scaleX`、`scaleY`。
 3. 如果请求包含 `options.paper`，按纸张毫米尺寸和 DPI 创建固定大小的白底纸张位图；如果未传纸张，则按旋转/缩放后的标签外接尺寸自动推导最终纸张。
-4. 按 `offsetXmm / offsetYmm` 把处理后的标签图贴放到纸张位图。
+4. 按 `placement` 选择标签图在纸张位图上的九宫格基准位置，再按 `offsetXmm / offsetYmm` 把处理后的标签图贴放到纸张位图。
 5. 在最终位图上绘制 `debugGrid`。
 6. 预览、导出最终 PNG 和 GDI 打印都使用这张最终位图。
 

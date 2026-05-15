@@ -651,6 +651,7 @@ Content-Type: application/json
     "mirrorY": false,
     "scaleX": 1,
     "scaleY": 1,
+    "placement": "topLeft",
     "offsetXmm": 0,
     "offsetYmm": 0
   }
@@ -677,7 +678,7 @@ Content-Type: application/json
 | `heightPx` | number | 最终纸张位图像素高度；显式传入 `options.paper` 时固定等于纸张高度换算像素 |
 | `dataUrl` | string | 可直接赋给 `<img src>` 的 PNG dataUrl |
 
-`options` 当前支持调试网格、目标纸张、旋转、镜像、缩放、毫米偏移和像素裁剪。处理顺序是：先按模板自身尺寸渲染标签位图，再对标签位图做裁剪、镜像、旋转、缩放，最后创建最终纸张尺寸的白底位图，并按 `offsetXmm / offsetYmm` 把标签图贴放到纸张画布上。`options.paper` 是最终纸张尺寸；显式传入后不会被 `scaleX / scaleY` 自动撑大，缩放只改变标签图在纸张上的占用。模板 `40 x 80mm` 在 `rotation: 90` 或 `270` 时推荐纸张为 `80 x 40mm`。如果不传 `options.paper`，后端按旋转/缩放后的标签外接尺寸自动推导纸张。
+`options` 当前支持调试网格、目标纸张、旋转、镜像、缩放、贴放位置、毫米偏移和像素裁剪。处理顺序是：先按模板自身尺寸渲染标签位图，再对标签位图做裁剪、镜像、旋转、缩放，最后创建最终纸张尺寸的白底位图，并按 `placement + offsetXmm / offsetYmm` 把标签图贴放到纸张画布上。`placement` 默认 `topLeft`，可选 `center`、`bottomRight` 等九宫格位置；`offsetXmm / offsetYmm` 是在该基准位置上继续微调。`options.paper` 是最终纸张尺寸；显式传入后不会被 `scaleX / scaleY` 自动撑大，缩放只改变标签图在纸张上的占用。模板 `40 x 80mm` 在 `rotation: 90` 或 `270` 时推荐纸张为 `80 x 40mm`。如果不传 `options.paper`，后端按旋转/缩放后的标签外接尺寸自动推导纸张。
 
 文本组件的 `style.verticalAlign` 支持 `top`、`middle`、`bottom`。预览和打印使用同一套 HTML 生成逻辑，`middle` 会在组件框内垂直居中。
 
@@ -765,6 +766,7 @@ Content-Type: application/json
     },
     "dpi": 203,
     "submitMode": "monochromeOnly",
+    "placement": "center",
     "rotation": 0,
     "mirrorX": false,
     "mirrorY": false
@@ -820,6 +822,8 @@ Content-Type: application/json
 `printerName` 通常应由调用方显式传入；如果使用 `templateId` 且请求中省略或传入空字符串，后端会尝试使用模板 `printSettings.printerName`。如果模板也没有默认打印机，则返回 `INVALID_DATA`。
 
 `options.paper` 是本次打印任务的目标纸张尺寸，不会改变模板尺寸。打印链路会先按模板自身物理尺寸渲染标签图，再应用裁剪、旋转、镜像、缩放，最后贴放到最终纸张位图。显式传入 `options.paper` 时，校准缩放不会改变纸张宽高；若未传 `options.paper`，并且模板保存了 `printSettings.paperWidthMm / paperHeightMm`，后端会优先使用模板默认纸张；如果两者都没有，后端按旋转/缩放后的标签外接尺寸推导纸张。
+
+`options.placement` 表示标签图贴放到最终纸张画布的基准位置，默认 `topLeft`。当标签小于纸张时，可以传 `center` 居中、`bottomRight` 靠右下等；`offsetXmm / offsetYmm` 会在该位置基础上继续偏移。若标签和纸张同尺寸，偏移会表现为边缘裁切，建议用比标签更大的纸张或开启调试网格观察。
 
 `options.dpi` 是本次打印渲染 DPI。显式传入时优先使用请求值；未传时优先使用模板 `printSettings.dpi`；仍未设置时读取目标打印机能力中的 DPI；最后才回退模板 `size.dpi`。建议在模板编辑器中绑定默认打印机和纸张，让 300dpi 标签机从模板开始就按 300dpi 渲染，避免最终 GDI 阶段放大 203dpi 位图导致边缘变糊。
 
@@ -976,6 +980,7 @@ Host: 127.0.0.1:17888
   "offsetYmm": 0,
   "scaleX": 1,
   "scaleY": 1,
+  "placement": "topLeft",
   "rotation": 0,
   "mirrorX": false,
   "mirrorY": false,
@@ -1004,6 +1009,7 @@ Content-Type: application/json
   "offsetYmm": -0.1,
   "scaleX": 1,
   "scaleY": 1,
+  "placement": "center",
   "rotation": 0,
   "mirrorX": false,
   "mirrorY": false,
@@ -1011,7 +1017,7 @@ Content-Type: application/json
 }
 ```
 
-响应示例同请求体。`scaleX` 和 `scaleY` 必须大于 `0`，`rotation` 仅支持 `0`、`90`、`180`、`270`。
+响应示例同请求体。`scaleX` 和 `scaleY` 必须大于 `0`，`placement` 支持九宫格位置，`rotation` 仅支持 `0`、`90`、`180`、`270`。
 
 ## GET /ai/settings
 

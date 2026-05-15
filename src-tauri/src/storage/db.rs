@@ -11,11 +11,18 @@ use crate::{
     template::{defaults, schema::LabelTemplate, validator},
 };
 
-const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "001_initial",
-    sql: include_str!("migrations/001_initial.sql"),
-}];
+const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "001_initial",
+        sql: include_str!("migrations/001_initial.sql"),
+    },
+    Migration {
+        version: 2,
+        name: "002_calibration_placement",
+        sql: include_str!("migrations/002_calibration_placement.sql"),
+    },
+];
 
 #[derive(Debug, Clone, Copy)]
 struct Migration {
@@ -177,6 +184,7 @@ pub struct PrinterCalibration {
     pub offset_y_mm: f64,
     pub scale_x: f64,
     pub scale_y: f64,
+    pub placement: String,
     pub rotation: u16,
     pub mirror_x: bool,
     pub mirror_y: bool,
@@ -193,6 +201,7 @@ impl PrinterCalibration {
             offset_y_mm: 0.0,
             scale_x: 1.0,
             scale_y: 1.0,
+            placement: "topLeft".to_string(),
             rotation: 0,
             mirror_x: false,
             mirror_y: false,
@@ -447,7 +456,7 @@ fn get_printer_calibration(
     connection
         .query_row(
             "SELECT printer_name, paper_key, dpi, offset_x_mm, offset_y_mm, scale_x, scale_y,
-                    rotation, mirror_x, mirror_y, updated_at
+                    placement, rotation, mirror_x, mirror_y, updated_at
              FROM printer_calibrations
              WHERE printer_name = ?1 AND paper_key = ?2 AND dpi = ?3",
             params![printer_name, paper_key, dpi as i64],
@@ -460,10 +469,11 @@ fn get_printer_calibration(
                     offset_y_mm: row.get(4)?,
                     scale_x: row.get(5)?,
                     scale_y: row.get(6)?,
-                    rotation: row.get::<_, i64>(7)? as u16,
-                    mirror_x: row.get::<_, i64>(8)? != 0,
-                    mirror_y: row.get::<_, i64>(9)? != 0,
-                    updated_at: row.get(10)?,
+                    placement: row.get(7)?,
+                    rotation: row.get::<_, i64>(8)? as u16,
+                    mirror_x: row.get::<_, i64>(9)? != 0,
+                    mirror_y: row.get::<_, i64>(10)? != 0,
+                    updated_at: row.get(11)?,
                 })
             },
         )
@@ -479,13 +489,14 @@ fn upsert_printer_calibration(
     connection.execute(
         "INSERT INTO printer_calibrations (
             printer_name, paper_key, dpi, offset_x_mm, offset_y_mm, scale_x, scale_y,
-            rotation, mirror_x, mirror_y, updated_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+            placement, rotation, mirror_x, mirror_y, updated_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
          ON CONFLICT(printer_name, paper_key, dpi) DO UPDATE SET
             offset_x_mm = excluded.offset_x_mm,
             offset_y_mm = excluded.offset_y_mm,
             scale_x = excluded.scale_x,
             scale_y = excluded.scale_y,
+            placement = excluded.placement,
             rotation = excluded.rotation,
             mirror_x = excluded.mirror_x,
             mirror_y = excluded.mirror_y,
@@ -498,6 +509,7 @@ fn upsert_printer_calibration(
             calibration.offset_y_mm,
             calibration.scale_x,
             calibration.scale_y,
+            calibration.placement,
             calibration.rotation as i64,
             i64::from(calibration.mirror_x),
             i64::from(calibration.mirror_y),
@@ -520,6 +532,20 @@ fn validate_calibration(calibration: &PrinterCalibration) -> Result<(), String> 
     }
     if calibration.scale_x <= 0.0 || calibration.scale_y <= 0.0 {
         return Err("校准缩放比例必须大于 0".to_string());
+    }
+    if !matches!(
+        calibration.placement.as_str(),
+        "topLeft"
+            | "topCenter"
+            | "topRight"
+            | "middleLeft"
+            | "center"
+            | "middleRight"
+            | "bottomLeft"
+            | "bottomCenter"
+            | "bottomRight"
+    ) {
+        return Err("校准贴放位置无效".to_string());
     }
     if !matches!(calibration.rotation, 0 | 90 | 180 | 270) {
         return Err("校准旋转角度仅支持 0、90、180、270".to_string());
@@ -560,7 +586,13 @@ fn apply_migrations(connection: &mut Connection) -> Result<(), DbError> {
         }
 
         let transaction = connection.transaction()?;
-        transaction.execute_batch(migration.sql)?;
+        if migration.version == 2
+            && column_exists(&transaction, "printer_calibrations", "placement")?
+        {
+            // 兼容开发期或早期构建中已经随 001 创建 placement 的数据库，避免重复 ADD COLUMN 阻断启动。
+        } else {
+            transaction.execute_batch(migration.sql)?;
+        }
         transaction.execute(
             "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?1, ?2, ?3)",
             params![migration.version, migration.name, Utc::now().to_rfc3339()],
@@ -569,6 +601,21 @@ fn apply_migrations(connection: &mut Connection) -> Result<(), DbError> {
     }
 
     Ok(())
+}
+
+fn column_exists(
+    connection: &Connection,
+    table_name: &str,
+    column_name: &str,
+) -> Result<bool, DbError> {
+    let mut statement = connection.prepare(&format!("PRAGMA table_info({table_name})"))?;
+    let rows = statement.query_map([], |row| row.get::<_, String>(1))?;
+    for row in rows {
+        if row? == column_name {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn ensure_migration_table(connection: &Connection) -> Result<(), DbError> {
@@ -630,7 +677,7 @@ mod tests {
             })
             .expect("查询 migration 记录失败");
 
-        assert_eq!(count, 1);
+        assert_eq!(count, MIGRATIONS.len() as i64);
     }
 
     #[test]

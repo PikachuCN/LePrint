@@ -43,6 +43,7 @@ import type {
   PrinterCapabilities,
   PrinterInfo,
   PrinterPaper,
+  PrintPlacement,
   PrintSubmitMode,
   TemplatePreviewRequest,
 } from '../api/types';
@@ -243,6 +244,7 @@ export function DebugPrint() {
     calibration.mirrorY,
     calibration.offsetXmm,
     calibration.offsetYmm,
+    calibration.placement,
     calibration.printerName,
     calibration.rotation,
     calibration.scaleX,
@@ -367,6 +369,7 @@ export function DebugPrint() {
         mirrorY: calibration.mirrorY,
         scaleX: calibration.scaleX,
         scaleY: calibration.scaleY,
+        placement: calibration.placement,
         offsetXmm: calibration.offsetXmm,
         offsetYmm: calibration.offsetYmm,
         paper: {
@@ -443,6 +446,7 @@ export function DebugPrint() {
         offsetYmm: 0,
         scaleX: 1,
         scaleY: 1,
+        placement: 'topLeft' as PrintPlacement,
         rotation: templateRotation,
         mirrorX: templateMirrorX,
         mirrorY: templateMirrorY,
@@ -581,6 +585,7 @@ export function DebugPrint() {
           mirrorY: calibration.mirrorY,
           scaleX: calibration.scaleX,
           scaleY: calibration.scaleY,
+          placement: calibration.placement,
           offsetXmm: calibration.offsetXmm,
           offsetYmm: calibration.offsetYmm,
           submitMode,
@@ -828,6 +833,25 @@ export function DebugPrint() {
                 </Form.Item>
               </Grid.Col>
             </Grid.Row>
+            <Form.Item
+              label="标签贴放位置"
+              help="当标签小于纸张时先选择基准位置，再用 X/Y 偏移微调；同尺寸纸张下偏移会表现为边缘裁切。"
+            >
+              <Select
+                value={calibration.placement}
+                onChange={(value) => updateCalibration({ placement: value as PrintPlacement })}
+              >
+                <Select.Option value="topLeft">左上</Select.Option>
+                <Select.Option value="topCenter">上中</Select.Option>
+                <Select.Option value="topRight">右上</Select.Option>
+                <Select.Option value="middleLeft">左中</Select.Option>
+                <Select.Option value="center">居中</Select.Option>
+                <Select.Option value="middleRight">右中</Select.Option>
+                <Select.Option value="bottomLeft">左下</Select.Option>
+                <Select.Option value="bottomCenter">下中</Select.Option>
+                <Select.Option value="bottomRight">右下</Select.Option>
+              </Select>
+            </Form.Item>
             <Form.Item label="打印提交模式">
               <Select
                 value={submitMode}
@@ -1003,6 +1027,7 @@ function createDefaultCalibration(
     offsetYmm: 0,
     scaleX: 1,
     scaleY: 1,
+    placement: 'topLeft',
     rotation: 0,
     mirrorX: false,
     mirrorY: false,
@@ -1030,6 +1055,7 @@ function calibrationEquals(left: PrinterCalibration, right: PrinterCalibration) 
     left.offsetYmm === right.offsetYmm &&
     left.scaleX === right.scaleX &&
     left.scaleY === right.scaleY &&
+    left.placement === right.placement &&
     left.rotation === right.rotation &&
     left.mirrorX === right.mirrorX &&
     left.mirrorY === right.mirrorY &&
