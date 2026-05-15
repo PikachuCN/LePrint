@@ -382,6 +382,11 @@ function createBlankTemplate(value: TemplateFormValue): LabelTemplate {
           css: '.label{width:100%;height:100%;padding:4mm;font-family:"Microsoft YaHei",Arial,sans-serif;}\n.title{font-size:14pt;font-weight:700;}\n.line{margin-top:2mm;font-size:9pt;}',
         }
       : undefined,
+    testData: [
+      mode === 'html'
+        ? { title: '测试标题', description: '这里是模板调试说明' }
+        : { assetCode: 'FA-2026-0001', assetName: 'ThinkPad X1', department: 'IT 部门' },
+    ],
     createdAt: now,
     updatedAt: now,
   };

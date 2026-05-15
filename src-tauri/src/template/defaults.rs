@@ -98,6 +98,11 @@ pub fn asset_50x30_template() -> LabelTemplate {
         ],
         html: None,
         print_settings: None,
+        test_data: vec![serde_json::json!({
+            "assetCode": "FA-2026-0001",
+            "assetName": "ThinkPad X1",
+            "department": "IT 部门"
+        })],
         created_at: DEFAULT_TIME.to_string(),
         updated_at: DEFAULT_TIME.to_string(),
     }

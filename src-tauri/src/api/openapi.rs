@@ -920,6 +920,14 @@ fn schemas() -> Value {
                 },
                 "html": { "$ref": "#/components/schemas/HtmlTemplate" },
                 "printSettings": { "$ref": "#/components/schemas/TemplatePrintSettings" },
+                "testData": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": true
+                    },
+                    "description": "模板内置测试数据，供编辑器预览和测试打印使用；只允许 JSON 对象数组。"
+                },
                 "createdAt": { "type": "string", "format": "date-time" },
                 "updatedAt": { "type": "string", "format": "date-time" }
             }

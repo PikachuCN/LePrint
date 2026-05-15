@@ -102,6 +102,7 @@ export interface LabelTemplate {
     css?: string;
   };
   printSettings?: TemplatePrintSettings;
+  testData?: Array<Record<string, unknown>>;
   createdAt: string;
   updatedAt: string;
 }

@@ -14,6 +14,8 @@ pub struct LabelTemplate {
     pub components: Vec<LabelComponent>,
     pub html: Option<HtmlTemplate>,
     pub print_settings: Option<TemplatePrintSettings>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub test_data: Vec<Value>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -235,5 +237,26 @@ mod tests {
         assert_eq!(border.width_px, 1);
         assert_eq!(border.color, "#000");
         assert_eq!(border.style.as_deref(), Some("solid"));
+    }
+
+    #[test]
+    fn deserializes_legacy_template_without_test_data() {
+        let template: LabelTemplate = serde_json::from_str(
+            r#"{
+                "id":"legacy",
+                "name":"旧模板",
+                "mode":"structured",
+                "version":1,
+                "size":{"widthMm":50,"heightMm":30,"dpi":203},
+                "layout":{},
+                "params":[],
+                "components":[],
+                "createdAt":"2026-05-10T12:00:00+08:00",
+                "updatedAt":"2026-05-10T12:00:00+08:00"
+            }"#,
+        )
+        .expect("旧模板应兼容缺省测试数据");
+
+        assert!(template.test_data.is_empty());
     }
 }

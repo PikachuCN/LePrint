@@ -36,6 +36,13 @@
     "paperHeightMm": 40,
     "dpi": 300
   },
+  "testData": [
+    {
+      "assetCode": "FA-2026-0001",
+      "assetName": "ThinkPad X1",
+      "department": "IT 部门"
+    }
+  ],
   "createdAt": "2026-05-10T12:00:00+08:00",
   "updatedAt": "2026-05-10T12:00:00+08:00"
 }
@@ -59,6 +66,7 @@
 | `components` | array | 结构化组件列表 |
 | `html` | object | HTML 模板内容，仅 `html` 模式必填 |
 | `printSettings` | object | 可选模板默认打印机、纸张和 DPI |
+| `testData` | object[] | 可选模板内置测试数据，用于编辑器预览和测试打印 |
 
 毫米到像素换算公式为：
 
@@ -91,6 +99,33 @@ px = mm / 25.4 * dpi
 - `dpi`：默认打印渲染 DPI，仅允许 `203`、`300`、`600`。建议跟目标打印机 DPI 一致，例如 300dpi 标签机使用 `300`。
 
 显式请求参数优先级高于模板默认值：`/print/jobs` 中传入的 `options.paper` 和 `options.dpi` 会覆盖 `printSettings`。如果两者都没有，后端才按模板旋转和缩放后的外接尺寸推导纸张，并尝试读取打印机 DPI。
+
+## 模板测试数据
+
+`testData` 用于把常用调试参数保存在模板内。模板编辑器打开模板时会自动加载该字段，预览使用第一条数据，测试打印会把数组内所有对象作为批量数据提交。
+
+```json
+{
+  "testData": [
+    {
+      "assetCode": "FA-2026-0001",
+      "assetName": "ThinkPad X1",
+      "department": "IT 部门"
+    },
+    {
+      "assetCode": "FA-2026-0002",
+      "assetName": "显示器",
+      "department": "行政部"
+    }
+  ]
+}
+```
+
+约束：
+
+- `testData` 只能是 JSON 对象数组；旧模板缺省该字段时按空数组兼容。
+- 编辑器允许先输入半成品 JSON，但只有格式合法时才会写回模板并随保存落库。
+- 单个 JSON 对象输入会在编辑器中自动按一条测试数据处理，保存时写入数组。
 
 ## 参数类型
 

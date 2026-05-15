@@ -17,6 +17,7 @@ pub fn validate_template(template: &LabelTemplate) -> Result<(), String> {
         return Err("HTML 模板必须提供 html 内容".to_string());
     }
     validate_print_settings(template)?;
+    validate_test_data(template)?;
 
     for component in &template.components {
         validate_component(component, template.size.width_mm, template.size.height_mm)?;
@@ -42,6 +43,17 @@ fn validate_print_settings(template: &LabelTemplate) -> Result<(), String> {
         (None, None) => Ok(()),
         _ => Err("模板默认纸张宽高必须同时填写".to_string()),
     }
+}
+
+fn validate_test_data(template: &LabelTemplate) -> Result<(), String> {
+    if !template
+        .test_data
+        .iter()
+        .all(|item| item.as_object().is_some())
+    {
+        return Err("模板测试数据必须是 JSON 对象数组".to_string());
+    }
+    Ok(())
 }
 
 fn validate_component(
@@ -129,5 +141,23 @@ mod tests {
         let error = validate_template(&template).expect_err("缺少纸张高度应该被拒绝");
 
         assert!(error.contains("纸张宽高必须同时填写"));
+    }
+
+    #[test]
+    fn accepts_template_test_data_array() {
+        let mut template = asset_50x30_template();
+        template.test_data = vec![serde_json::json!({ "assetCode": "FA-2026-0001" })];
+
+        assert!(validate_template(&template).is_ok());
+    }
+
+    #[test]
+    fn rejects_non_object_template_test_data_item() {
+        let mut template = asset_50x30_template();
+        template.test_data = vec![serde_json::json!("FA-2026-0001")];
+
+        let error = validate_template(&template).expect_err("非对象测试数据应该被拒绝");
+
+        assert!(error.contains("测试数据"));
     }
 }

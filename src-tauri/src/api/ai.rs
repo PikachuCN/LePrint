@@ -279,6 +279,7 @@ fn mock_generate_template(request: &GenerateTemplateRequest) -> Result<LabelTemp
         components,
         html: None,
         print_settings: None,
+        test_data: Vec::new(),
         created_at: now.clone(),
         updated_at: now,
     })

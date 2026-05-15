@@ -68,6 +68,13 @@ const canvasReservedHeightPx = 24;
 const minComponentSizeMm = 2;
 const defaultColor = '#000000';
 const defaultBackground = '#ffffff';
+const fallbackTestData = [
+  {
+    assetCode: 'FA-2026-0001',
+    assetName: 'ThinkPad X1',
+    department: 'IT 部门',
+  },
+];
 
 type ComponentType = 'text' | 'qrcode' | 'barcode' | 'rect';
 type ResizeHandle = 'east' | 'south' | 'southEast';
@@ -116,17 +123,7 @@ export function TemplateEditor() {
     width: defaultCanvasWidthPx,
     height: 640,
   });
-  const [testData, setTestData] = useState(
-    JSON.stringify(
-      {
-        assetCode: 'FA-2026-0001',
-        assetName: 'ThinkPad X1',
-        department: 'IT 部门',
-      },
-      null,
-      2,
-    ),
-  );
+  const [testData, setTestData] = useState(formatTestData(fallbackTestData));
 
   const activeTemplate = templates.find((template) => template.id === activeTemplateId);
   const canvasWrapRef = useRef<HTMLDivElement | null>(null);
@@ -224,6 +221,15 @@ export function TemplateEditor() {
     }
   }, [components, selectedComponentId]);
 
+  useEffect(() => {
+    if (!activeTemplate) {
+      setTestData(formatTestData(fallbackTestData));
+      return;
+    }
+    setTestData(formatTestData(resolveTemplateTestData(activeTemplate)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 测试数据只在切换模板时重新载入，避免属性编辑时覆盖正在输入的 JSON 草稿。
+  }, [activeTemplateId]);
+
   useLayoutEffect(() => {
     if (!canvasWrapRef.current) {
       return undefined;
@@ -290,10 +296,10 @@ export function TemplateEditor() {
 
     setSavingLayout(true);
     try {
-      const template = {
-        ...activeTemplate,
-        updatedAt: new Date().toISOString(),
-      };
+      const template = buildTemplateDraftForSave(activeTemplate);
+      if (!testDataStatus.ok) {
+        Message.warning('测试数据格式有误，本次保存会保留上一次合法测试数据');
+      }
       await saveTemplate(template);
       setDirty(false);
       Message.success('模板已保存');
@@ -346,8 +352,10 @@ export function TemplateEditor() {
 
     setLoadingPreview(true);
     try {
+      const items = parseTestDataItems(testData);
       const draftTemplate = {
         ...activeTemplate,
+        testData: items,
         updatedAt: new Date().toISOString(),
       };
       const response = await previewTemplate({
@@ -392,7 +400,7 @@ export function TemplateEditor() {
     setPrintingTest(true);
     try {
       if (dirty) {
-        await saveTemplate({ ...activeTemplate, updatedAt: new Date().toISOString() });
+        await saveTemplate(buildTemplateDraftForSave(activeTemplate));
         setDirty(false);
       }
       const job = await createPrintJob({
@@ -464,6 +472,33 @@ export function TemplateEditor() {
 
   function updateTemplateField(path: string, value: unknown) {
     updateActiveTemplate((template) => setTemplateNestedValue(template, path, value));
+  }
+
+  function updateTestDataDraft(value: string) {
+    setTestData(value);
+    try {
+      const items = parseTestDataItems(value);
+      updateActiveTemplate((template) => ({
+        ...template,
+        testData: items,
+      }));
+    } catch {
+      // 测试数据允许先输入半成品 JSON，只有合法对象数组才写回模板，避免保存不可用模板。
+    }
+  }
+
+  function buildTemplateDraftForSave(template: LabelTemplate) {
+    let testDataItems: Array<Record<string, unknown>> | null = null;
+    try {
+      testDataItems = parseTestDataItems(testData);
+    } catch {
+      testDataItems = null;
+    }
+    return {
+      ...template,
+      ...(testDataItems ? { testData: testDataItems } : {}),
+      updatedAt: new Date().toISOString(),
+    } as LabelTemplate;
   }
 
   function updateComponent(componentId: string, updater: (component: Record<string, unknown>) => Record<string, unknown>) {
@@ -991,6 +1026,7 @@ export function TemplateEditor() {
         onCancel={() => setTestDataModalVisible(false)}
       >
         <Paragraph type="secondary">支持单个 JSON 对象或对象数组；预览使用第一条数据，测试打印会按数组批量提交。</Paragraph>
+        <Paragraph type="secondary">合法 JSON 会随模板保存；格式有误时只保留在输入框中，不会写入模板。</Paragraph>
         <Space direction="vertical" className="page-stack" style={{ marginBottom: 12 }}>
           <Select
             value={templatePrinterName || undefined}
@@ -1014,7 +1050,7 @@ export function TemplateEditor() {
           value={testData}
           className="editor-test-data-textarea"
           autoSize={{ minRows: 14, maxRows: 24 }}
-          onChange={setTestData}
+          onChange={updateTestDataDraft}
         />
       </Modal>
     </Grid.Row>
@@ -2146,6 +2182,17 @@ function textValue(value: unknown) {
 
 function textInput(value: unknown) {
   return typeof value === 'string' ? value : '';
+}
+
+function resolveTemplateTestData(template: LabelTemplate): Array<Record<string, unknown>> {
+  if (Array.isArray(template.testData) && template.testData.length > 0 && template.testData.every(isPlainRecord)) {
+    return template.testData;
+  }
+  return fallbackTestData;
+}
+
+function formatTestData(items: Array<Record<string, unknown>>) {
+  return JSON.stringify(items.length === 1 ? items[0] : items, null, 2);
 }
 
 function parseTestDataItems(value: string): Array<Record<string, unknown>> {

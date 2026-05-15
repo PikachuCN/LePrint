@@ -416,6 +416,13 @@ Host: 127.0.0.1:17888
         "paperHeightMm": 40,
         "dpi": 300
       },
+      "testData": [
+        {
+          "assetCode": "FA-2026-0001",
+          "assetName": "ThinkPad X1",
+          "department": "IT 部门"
+        }
+      ],
       "createdAt": "2026-05-10T12:00:00+08:00",
       "updatedAt": "2026-05-10T12:00:00+08:00"
     }
@@ -467,6 +474,13 @@ Host: 127.0.0.1:17888
         "paperHeightMm": 40,
         "dpi": 300
       },
+      "testData": [
+        {
+          "assetCode": "FA-2026-0001",
+          "assetName": "ThinkPad X1",
+          "department": "IT 部门"
+        }
+      ],
       "createdAt": "2026-05-10T12:00:00+08:00",
       "updatedAt": "2026-05-10T12:00:00+08:00"
     }
@@ -526,6 +540,13 @@ Content-Type: application/json
         "paperHeightMm": 40,
         "dpi": 300
       },
+      "testData": [
+        {
+          "assetCode": "FA-2026-0001",
+          "assetName": "ThinkPad X1",
+          "department": "IT 部门"
+        }
+      ],
       "createdAt": "2026-05-10T16:00:00+08:00",
       "updatedAt": "2026-05-10T16:00:00+08:00"
     }
@@ -583,6 +604,13 @@ Content-Type: application/json
   },
   "params": [],
   "components": [],
+  "testData": [
+    {
+      "assetCode": "FA-2026-0001",
+      "assetName": "ThinkPad X1",
+      "department": "IT 部门"
+    }
+  ],
   "createdAt": "2026-05-10T12:00:00+08:00",
   "updatedAt": "2026-05-10T12:00:00+08:00"
 }
@@ -608,10 +636,19 @@ Content-Type: application/json
   },
   "params": [],
   "components": [],
+  "testData": [
+    {
+      "assetCode": "FA-2026-0001",
+      "assetName": "ThinkPad X1",
+      "department": "IT 部门"
+    }
+  ],
   "createdAt": "2026-05-10T12:00:00+08:00",
   "updatedAt": "2026-05-10T12:00:00+08:00"
 }
 ```
+
+`testData` 是模板内置测试数据，只允许 JSON 对象数组。模板编辑器会自动加载它，预览默认使用第一条，测试打印按数组批量提交；旧模板缺省该字段时按空数组兼容。
 
 ## GET /templates/{templateId}
 
