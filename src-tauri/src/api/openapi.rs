@@ -1050,7 +1050,7 @@ fn schemas() -> Value {
         "PrintSubmitMode": {
             "type": "string",
             "enum": ["compatibility", "bitmapOnly", "monochromeOnly"],
-            "description": "GDI 提交模式：兼容模式、仅位图、仅黑白线段。"
+            "description": "GDI 提交模式。默认使用 monochromeOnly 稳定模式；bitmapOnly 和 compatibility 主要用于诊断驱动兼容性。"
         },
         "PrintPaper": {
             "type": "object",

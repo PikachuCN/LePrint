@@ -12,7 +12,7 @@ use windows_sys::Win32::{
     Graphics::Gdi::{
         CreateDCW, CreateFontW, DeleteDC, DeleteObject, GetDeviceCaps, GetStockObject, LineTo,
         MoveToEx, PatBlt, Rectangle, SelectObject, SetBkMode, SetMapMode, SetTextColor,
-        StretchDIBits, TextOutW, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLACK_PEN,
+        StretchDIBits, TextOutW, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLACKNESS, BLACK_PEN,
         CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DEFAULT_PITCH, DEVMODEW,
         DIB_RGB_COLORS, DMORIENT_PORTRAIT, DMPAPER_USER, DM_IN_BUFFER, DM_ORIENTATION,
         DM_OUT_BUFFER, DM_PAPERLENGTH, DM_PAPERSIZE, DM_PAPERWIDTH, FW_BOLD, HORZRES, LOGPIXELSX,
@@ -841,36 +841,17 @@ fn draw_monochrome_runs(
     runs: Option<Vec<BlackRun>>,
 ) -> Result<(), String> {
     let runs = runs.unwrap_or(monochrome_black_runs(bitmap, 210)?);
-    tracing::info!("使用基础 GDI 线条绘制黑色 run：{} 段", runs.len());
-    let pen = unsafe { GetStockObject(BLACK_PEN) };
-    if pen.is_null() {
-        return Err("获取 GDI 黑色画笔失败".to_string());
-    }
-    let old_pen = unsafe { SelectObject(hdc, pen) };
-    if old_pen.is_null() {
-        return Err("选择 GDI 黑色画笔失败".to_string());
-    }
-    // 有些标签机驱动会丢弃 1px 发丝线，因此每个黑色 run 绘制相邻两行，
-    // 在保持物理尺寸基本不变的前提下提高驱动接收 GDI 图元的概率。
-    let stroke_height = 2;
+    tracing::info!("使用基础 GDI 矩形填充黑色 run：{} 段", runs.len());
     for run in runs {
-        for dy in 0..stroke_height {
-            let y = run.y + dy;
-            if y >= bitmap.height_px as i32 {
-                continue;
-            }
-            let moved = unsafe { MoveToEx(hdc, run.x, y, ptr::null_mut()) };
-            let drawn = unsafe { LineTo(hdc, run.x + run.width, y) };
-            if moved == 0 || drawn == 0 {
-                unsafe {
-                    SelectObject(hdc, old_pen);
-                }
-                return Err("GDI 黑白线条绘制失败".to_string());
-            }
+        if run.width <= 0 {
+            continue;
         }
-    }
-    unsafe {
-        SelectObject(hdc, old_pen);
+        // 对标签机来说，逐 run 的 PatBlt 比 LineTo 发丝线更接近像素填充：
+        // 它避免 GDI 线端规则造成宽度少 1px，也不会像 2px 线高那样把文字和二维码涂粗。
+        let filled = unsafe { PatBlt(hdc, run.x, run.y, run.width, 1, BLACKNESS) };
+        if filled == 0 {
+            return Err("GDI 黑白矩形填充失败".to_string());
+        }
     }
     Ok(())
 }

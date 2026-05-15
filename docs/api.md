@@ -764,7 +764,7 @@ Content-Type: application/json
       "heightMm": 30
     },
     "dpi": 203,
-    "submitMode": "compatibility",
+    "submitMode": "monochromeOnly",
     "rotation": 0,
     "mirrorX": false,
     "mirrorY": false
@@ -823,11 +823,11 @@ Content-Type: application/json
 
 `options.dpi` 是本次打印渲染 DPI。显式传入时优先使用请求值；未传时优先使用模板 `printSettings.dpi`；仍未设置时读取目标打印机能力中的 DPI；最后才回退模板 `size.dpi`。建议在模板编辑器中绑定默认打印机和纸张，让 300dpi 标签机从模板开始就按 300dpi 渲染，避免最终 GDI 阶段放大 203dpi 位图导致边缘变糊。
 
-`options.submitMode` 用于排查不同标签机驱动对 GDI 位图和基础线段的兼容性，默认是 `compatibility`：
+`options.submitMode` 用于排查不同标签机驱动对 GDI 位图和基础线段的兼容性，默认是 `monochromeOnly`，优先保证连续打印稳定：
 
-- `compatibility`：先提交位图，再叠加黑白线段兜底，兼容性最好。
-- `bitmapOnly`：只提交 `StretchDIBits` 位图，适合排查线段叠加导致的局部乱码。
-- `monochromeOnly`：只绘制黑白线段，适合排查打印机驱动对 DIB 位图支持不稳定的问题。
+- `monochromeOnly`：只绘制黑白线段，连续打印最稳定，适合标签、二维码、条码和黑白文字。
+- `bitmapOnly`：只提交 `StretchDIBits` 位图，字体边缘通常更清晰，但部分标签机驱动可能第二次开始白纸。
+- `compatibility`：先提交位图，再叠加黑白线段，仅作为诊断模式保留；对部分驱动可能出现乱码或队列错误。
 
 后端会在真正提交 GDI 作业前读取打印机状态。若打印机处于 `paused`、`offline` 或 `error`，任务会失败并返回中文提示，不会继续向 Windows 队列提交新作业；`ready`、`printing` 和部分驱动只能返回的 `unknown` 状态允许继续提交。
 

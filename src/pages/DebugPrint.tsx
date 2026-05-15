@@ -64,7 +64,7 @@ export function DebugPrint() {
   const [printingCalibration, setPrintingCalibration] = useState(false);
   const [printingSelfTest, setPrintingSelfTest] = useState(false);
   const [clearingQueue, setClearingQueue] = useState(false);
-  const [submitMode, setSubmitMode] = useState<PrintSubmitMode>('compatibility');
+  const [submitMode, setSubmitMode] = useState<PrintSubmitMode>('monochromeOnly');
   const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [printers, setPrinters] = useState<PrinterInfo[]>([]);
   const [templates, setTemplates] = useState<LabelTemplate[]>([]);
@@ -833,9 +833,9 @@ export function DebugPrint() {
                 value={submitMode}
                 onChange={(value) => setSubmitMode(value as PrintSubmitMode)}
               >
-                <Select.Option value="compatibility">兼容模式（位图 + 黑白线段）</Select.Option>
-                <Select.Option value="bitmapOnly">仅位图（排查线段叠加乱码）</Select.Option>
-                <Select.Option value="monochromeOnly">仅黑白线段（排查位图驱动兼容）</Select.Option>
+                <Select.Option value="monochromeOnly">仅黑白线段（稳定推荐）</Select.Option>
+                <Select.Option value="bitmapOnly">仅位图（清晰但部分驱动易白纸）</Select.Option>
+                <Select.Option value="compatibility">诊断混合模式（易触发驱动异常）</Select.Option>
               </Select>
             </Form.Item>
             <Space>

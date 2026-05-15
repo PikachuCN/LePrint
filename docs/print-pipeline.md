@@ -60,7 +60,7 @@ Template/Data → HTML → WebView2 隐藏渲染 → Bitmap 位图 → 旋转/�
 15. 后端使用 `WINSPOOL` 创建设备 DC，把最终纸张位图转换为 32 位 top-down BGRA DIB，再从打印 DC 原点使用 `StretchDIBits` 以 1:1 设备像素写入打印机。打印 DC 的原点通常已经是驱动处理后的可打印区域原点，因此不额外叠加 `PHYSICALOFFSETX / PHYSICALOFFSETY`，避免图像被推到纸外。这里的提交方式参考了同机可正常打印的 `copy` 项目实现。
 16. 自定义纸张的 `DEVMODE` 固定使用 `DMORIENT_PORTRAIT`，只声明最终纸张宽高；内容旋转统一由 BitmapOps 完成，避免驱动横向模式再次旋转坐标系而抵消标签旋转。
 17. 如果驱动报告的 `PHYSICALWIDTH / PHYSICALHEIGHT` 明显小于目标位图，后端只记录警告并继续绘制，不在 `StartPage` 之后提前返回错误，避免驱动纸张信息不准确时直接输出白纸。
-18. 为了兼容会忽略 DIB 位图但能正常绘制 GDI 基础图形的标签机驱动，后端可以把目标设备像素图阈值化为黑白 run，并使用 `MoveToEx / LineTo` 绘制黑色线段。打印请求的 `submitMode` 决定实际提交策略：`compatibility` 为位图加黑白线段，`bitmapOnly` 只提交位图，`monochromeOnly` 只绘制黑白线段。偶发图像乱码时，优先在调试校准页切换模式定位驱动兼容问题。
+18. 为了兼容会忽略 DIB 位图但能正常绘制 GDI 基础图形的标签机驱动，后端可以把目标设备像素图阈值化为黑白 run，并使用 `PatBlt(BLACKNESS)` 按 run 填充 1px 高黑色矩形。这个方式比 `LineTo` 发丝线更接近像素输出，也避免 2px 线高把文字和二维码涂粗。打印请求的 `submitMode` 决定实际提交策略：`monochromeOnly` 为默认稳定模式，`bitmapOnly` 只提交位图，`compatibility` 为位图加黑白线段的诊断混合模式。Xprinter XP-D35E 已实测仅黑白线段最稳定，位图模式只有第一次稳定、后续容易白纸，混合模式容易乱码并让第二次打印进入错误。
 19. 打印前会记录非敏感诊断信息，包括提交模式、源位图像素、源 DPI、目标设备像素、打印机 DPI、可打印区域、物理纸张像素、最终位图近似白度和黑色 run 数，用于区分“渲染白图”和“GDI 提交失败”。调试网格开启时，GDI 位图打印页会额外绘制基础 GDI 诊断边框，用于判断打印 DC 坐标和驱动裁剪是否正常。
 20. 页面绘制全部成功后调用 `EndPage` 和 `EndDoc` 完成任务；如果 `StartPage` 后的绘制或提交失败，必须调用 `AbortDoc`，避免把只有几十或一百多字节的空错误任务提交到 Windows 打印队列。
 21. GDI 提交阶段使用进程内全局互斥锁串行化，同一时间只允许一个任务进入 `StartDoc` 到 `EndDoc`。`EndDoc` 成功后会等待短暂设备冷却时间，当前为 `5000ms`，因为标签机驱动可能在 Windows spooler 接收作业后仍需要时间完成物理走纸和状态清理；连续快速提交可能让后续作业进入队列错误。

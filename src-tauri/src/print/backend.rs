@@ -79,7 +79,7 @@ impl PrintSubmitMode {
 
 impl Default for PrintSubmitMode {
     fn default() -> Self {
-        Self::Compatibility
+        Self::MonochromeOnly
     }
 }
 
