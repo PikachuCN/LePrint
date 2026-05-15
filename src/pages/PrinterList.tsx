@@ -1,7 +1,7 @@
 import { Button, Empty, Message, Space, Table, Tag, Typography } from '@arco-design/web-react';
-import { IconRefresh } from '@arco-design/web-react/icon';
+import { IconEdit, IconRefresh, IconSettings } from '@arco-design/web-react/icon';
 import { useEffect, useState } from 'react';
-import { getPrinters } from '../api/client';
+import { getPrinters, openPrinterPreferences, openPrinterProperties } from '../api/client';
 import type { PrinterInfo } from '../api/types';
 
 const { Paragraph } = Typography;
@@ -27,6 +27,7 @@ const statusText: Record<PrinterInfo['status'], string> = {
 export function PrinterList() {
   const [items, setItems] = useState<PrinterInfo[]>([]);
   const [loading, setLoading] = useState(false);
+  const [openingKey, setOpeningKey] = useState('');
 
   async function loadPrinters() {
     setLoading(true);
@@ -43,6 +44,30 @@ export function PrinterList() {
   useEffect(() => {
     void loadPrinters();
   }, []);
+
+  async function openPreferences(printerName: string) {
+    setOpeningKey(`${printerName}:preferences`);
+    try {
+      await openPrinterPreferences(printerName);
+      Message.success('已打开打印首选项');
+    } catch (error) {
+      Message.error(error instanceof Error ? error.message : '打开打印首选项失败');
+    } finally {
+      setOpeningKey('');
+    }
+  }
+
+  async function openProperties(printerName: string) {
+    setOpeningKey(`${printerName}:properties`);
+    try {
+      await openPrinterProperties(printerName);
+      Message.success('已打开打印机属性');
+    } catch (error) {
+      Message.error(error instanceof Error ? error.message : '打开打印机属性失败');
+    } finally {
+      setOpeningKey('');
+    }
+  }
 
   return (
     <Space direction="vertical" className="page-stack">
@@ -76,6 +101,29 @@ export function PrinterList() {
             dataIndex: 'status',
             render: (status: PrinterInfo['status']) => (
               <Tag color={statusColor[status]}>{statusText[status]}</Tag>
+            ),
+          },
+          {
+            title: '操作',
+            render: (_, record) => (
+              <Space wrap>
+                <Button
+                  size="mini"
+                  icon={<IconSettings />}
+                  loading={openingKey === `${record.name}:preferences`}
+                  onClick={() => void openPreferences(record.name)}
+                >
+                  打印首选项
+                </Button>
+                <Button
+                  size="mini"
+                  icon={<IconEdit />}
+                  loading={openingKey === `${record.name}:properties`}
+                  onClick={() => void openProperties(record.name)}
+                >
+                  打印机属性
+                </Button>
+              </Space>
             ),
           },
         ]}

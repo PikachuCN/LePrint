@@ -5,7 +5,10 @@ use crate::error::{self, ErrorCode};
 use crate::print::backend::PrinterBackend;
 use crate::print::{
     backend::{PrinterCapabilities, PrinterInfo},
-    winspool::{clear_printer_queue, WindowsPrinterBackend},
+    winspool::{
+        clear_printer_queue, open_printer_preferences, open_printer_properties,
+        WindowsPrinterBackend,
+    },
 };
 
 #[derive(Debug, Serialize)]
@@ -19,6 +22,13 @@ pub struct PrinterListResponse {
 pub struct ClearQueueResponse {
     pub printer_name: String,
     pub deleted: u32,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenPrinterDialogResponse {
+    pub printer_name: String,
+    pub dialog: &'static str,
 }
 
 pub async fn list() -> Result<Json<PrinterListResponse>, Response> {
@@ -66,4 +76,43 @@ pub async fn clear_queue(
         printer_name,
         deleted,
     }))
+}
+
+pub async fn open_preferences(
+    Path(printer_name): Path<String>,
+) -> Result<Json<OpenPrinterDialogResponse>, Response> {
+    open_printer_preferences(&printer_name)
+        .map_err(|message| printer_dialog_error(message, &printer_name))?;
+
+    Ok(Json(OpenPrinterDialogResponse {
+        printer_name,
+        dialog: "preferences",
+    }))
+}
+
+pub async fn open_properties(
+    Path(printer_name): Path<String>,
+) -> Result<Json<OpenPrinterDialogResponse>, Response> {
+    open_printer_properties(&printer_name)
+        .map_err(|message| printer_dialog_error(message, &printer_name))?;
+
+    Ok(Json(OpenPrinterDialogResponse {
+        printer_name,
+        dialog: "properties",
+    }))
+}
+
+fn printer_dialog_error(message: String, printer_name: &str) -> Response {
+    let (status, code) = if message.starts_with("未找到打印机") {
+        (StatusCode::NOT_FOUND, ErrorCode::PrinterNotFound)
+    } else {
+        (StatusCode::BAD_REQUEST, ErrorCode::InternalError)
+    };
+
+    error::api_error_with_details(
+        status,
+        code,
+        message,
+        serde_json::json!({ "printerName": printer_name }),
+    )
 }

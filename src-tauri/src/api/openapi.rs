@@ -191,6 +191,44 @@ fn openapi_spec() -> Value {
                     }
                 }
             },
+            "/printers/{printerName}/preferences/open": {
+                "post": {
+                    "tags": ["打印机"],
+                    "summary": "打开 Windows 打印首选项",
+                    "parameters": [
+                        { "$ref": "#/components/parameters/PrinterName" }
+                    ],
+                    "responses": {
+                        "200": {
+                            "description": "已请求打开打印首选项",
+                            "content": {
+                                "application/json": {
+                                    "schema": { "$ref": "#/components/schemas/OpenPrinterDialogResponse" }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "/printers/{printerName}/properties/open": {
+                "post": {
+                    "tags": ["打印机"],
+                    "summary": "打开 Windows 打印机属性",
+                    "parameters": [
+                        { "$ref": "#/components/parameters/PrinterName" }
+                    ],
+                    "responses": {
+                        "200": {
+                            "description": "已请求打开打印机属性",
+                            "content": {
+                                "application/json": {
+                                    "schema": { "$ref": "#/components/schemas/OpenPrinterDialogResponse" }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
             "/templates": {
                 "get": {
                     "tags": ["模板"],
@@ -758,6 +796,16 @@ fn schemas() -> Value {
             "properties": {
                 "printerName": { "type": "string" },
                 "deleted": { "type": "integer" }
+            }
+        },
+        "OpenPrinterDialogResponse": {
+            "type": "object",
+            "properties": {
+                "printerName": { "type": "string" },
+                "dialog": {
+                    "type": "string",
+                    "enum": ["preferences", "properties"]
+                }
             }
         },
         "PrinterCapabilities": {

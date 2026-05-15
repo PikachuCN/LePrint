@@ -61,6 +61,11 @@ export interface ClearPrinterQueueResponse {
   deleted: number;
 }
 
+export interface OpenPrinterDialogResponse {
+  printerName: string;
+  dialog: 'preferences' | 'properties';
+}
+
 export type TemplateMode = 'structured' | 'html';
 
 export type TemplateParamType = 'string' | 'number' | 'date' | 'boolean' | 'object' | 'array';

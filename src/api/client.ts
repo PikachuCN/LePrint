@@ -7,6 +7,7 @@ import type {
   GenerateTemplateRequest,
   GenerateTemplateResponse,
   LabelTemplate,
+  OpenPrinterDialogResponse,
   PrintHistoryResponse,
   PrinterCalibration,
   PrinterCapabilities,
@@ -55,6 +56,30 @@ export async function clearPrinterQueue(printerName: string): Promise<ClearPrint
     throw new Error(await responseErrorMessage(response, `清空打印队列失败：${response.status}`));
   }
   return response.json() as Promise<ClearPrinterQueueResponse>;
+}
+
+export async function openPrinterPreferences(
+  printerName: string,
+): Promise<OpenPrinterDialogResponse> {
+  const response = await fetch(`${baseUrl}/printers/${encodeURIComponent(printerName)}/preferences/open`, {
+    method: 'POST',
+  });
+  if (!response.ok) {
+    throw new Error(await responseErrorMessage(response, `打开打印首选项失败：${response.status}`));
+  }
+  return response.json() as Promise<OpenPrinterDialogResponse>;
+}
+
+export async function openPrinterProperties(
+  printerName: string,
+): Promise<OpenPrinterDialogResponse> {
+  const response = await fetch(`${baseUrl}/printers/${encodeURIComponent(printerName)}/properties/open`, {
+    method: 'POST',
+  });
+  if (!response.ok) {
+    throw new Error(await responseErrorMessage(response, `打开打印机属性失败：${response.status}`));
+  }
+  return response.json() as Promise<OpenPrinterDialogResponse>;
 }
 
 export async function getTemplates(): Promise<TemplateListResponse> {

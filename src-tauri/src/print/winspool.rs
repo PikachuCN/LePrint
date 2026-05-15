@@ -1,4 +1,11 @@
-use std::{collections::HashSet, ffi::OsString, mem, os::windows::ffi::OsStringExt, ptr};
+use std::{
+    collections::HashSet,
+    ffi::OsString,
+    mem,
+    os::windows::ffi::OsStringExt,
+    process::{Command, Stdio},
+    ptr,
+};
 
 use windows_sys::Win32::{
     Foundation::{GetLastError, POINT},
@@ -209,6 +216,71 @@ pub fn clear_printer_queue(printer_name: &str) -> Result<u32, String> {
                 .join(", ")
         ))
     }
+}
+
+pub fn open_printer_preferences(printer_name: &str) -> Result<(), String> {
+    open_printui_dialog(printer_name, PrinterDialogKind::Preferences)
+}
+
+pub fn open_printer_properties(printer_name: &str) -> Result<(), String> {
+    open_printui_dialog(printer_name, PrinterDialogKind::Properties)
+}
+
+fn open_printui_dialog(printer_name: &str, dialog: PrinterDialogKind) -> Result<(), String> {
+    if printer_name.trim().is_empty() {
+        return Err("打印机名称不能为空".to_string());
+    }
+    ensure_printer_exists(printer_name)?;
+
+    Command::new("rundll32.exe")
+        .args(printui_args(printer_name, dialog))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| format!("打开打印机{}失败：{error}", dialog.label()))?;
+
+    Ok(())
+}
+
+fn ensure_printer_exists(printer_name: &str) -> Result<(), String> {
+    let printers = list_printers()?;
+    if printers.iter().any(|printer| printer.name == printer_name) {
+        Ok(())
+    } else {
+        Err(format!("未找到打印机：{printer_name}"))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PrinterDialogKind {
+    Preferences,
+    Properties,
+}
+
+impl PrinterDialogKind {
+    fn base_parameter(self) -> &'static str {
+        match self {
+            Self::Preferences => "/e",
+            Self::Properties => "/p",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Preferences => "首选项",
+            Self::Properties => "属性",
+        }
+    }
+}
+
+fn printui_args(printer_name: &str, dialog: PrinterDialogKind) -> Vec<String> {
+    vec![
+        "printui.dll,PrintUIEntry".to_string(),
+        dialog.base_parameter().to_string(),
+        "/n".to_string(),
+        printer_name.to_string(),
+    ]
 }
 
 fn default_printer_name() -> Option<String> {
@@ -536,6 +608,18 @@ mod tests {
 
         assert_eq!(paper_name_from_slots(&names, 0).as_deref(), Some("50 x 30"));
         assert_eq!(paper_name_from_slots(&names, 1).as_deref(), Some("A4"));
+    }
+
+    #[test]
+    fn printui_args_use_safe_separate_arguments() {
+        assert_eq!(
+            printui_args("Xprinter XP-D35E", PrinterDialogKind::Preferences),
+            vec!["printui.dll,PrintUIEntry", "/e", "/n", "Xprinter XP-D35E"]
+        );
+        assert_eq!(
+            printui_args("Xprinter XP-D35E", PrinterDialogKind::Properties),
+            vec!["printui.dll,PrintUIEntry", "/p", "/n", "Xprinter XP-D35E"]
+        );
     }
 
     #[test]

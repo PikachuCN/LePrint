@@ -292,7 +292,7 @@ Host: 127.0.0.1:17888
 
 ## GET /printers/{printerName}/capabilities
 
-读取打印机能力。当前版本先返回保守默认能力，后续会接入驱动纸张、DPI 和可打印区域。
+读取打印机能力。当前版本会优先读取驱动纸张、DPI 和可打印区域；读取失败时回退到保守默认纸张。
 
 请求示例：
 
@@ -326,6 +326,46 @@ Host: 127.0.0.1:17888
     "heightMm": 30
   },
   "supportsCustomPaper": false
+}
+```
+
+## POST /printers/{printerName}/preferences/open
+
+打开指定打印机的 Windows“打印首选项”对话框。该接口会先确认打印机存在，然后通过系统 `printui.dll,PrintUIEntry /e` 拉起驱动首选项窗口；接口只表示已发起打开请求，不代表用户保存了设置。
+
+请求示例：
+
+```http
+POST /api/v1/printers/Xprinter%20XP-D35E/preferences/open HTTP/1.1
+Host: 127.0.0.1:17888
+```
+
+响应示例：
+
+```json
+{
+  "printerName": "Xprinter XP-D35E",
+  "dialog": "preferences"
+}
+```
+
+## POST /printers/{printerName}/properties/open
+
+打开指定打印机的 Windows“打印机属性”对话框。该入口用于查看和编辑端口、共享、驱动高级设置等系统属性；部分属性可能需要当前 Windows 用户拥有相应权限。
+
+请求示例：
+
+```http
+POST /api/v1/printers/Xprinter%20XP-D35E/properties/open HTTP/1.1
+Host: 127.0.0.1:17888
+```
+
+响应示例：
+
+```json
+{
+  "printerName": "Xprinter XP-D35E",
+  "dialog": "properties"
 }
 ```
 

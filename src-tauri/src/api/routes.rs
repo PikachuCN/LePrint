@@ -58,6 +58,14 @@ pub fn router(state: ApiState) -> Router {
             post(printers::clear_queue),
         )
         .route(
+            "/api/v1/printers/{printerName}/preferences/open",
+            post(printers::open_preferences),
+        )
+        .route(
+            "/api/v1/printers/{printerName}/properties/open",
+            post(printers::open_properties),
+        )
+        .route(
             "/api/v1/templates",
             get(templates::list).post(templates::create),
         )
