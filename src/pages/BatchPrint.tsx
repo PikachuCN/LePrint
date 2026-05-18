@@ -349,6 +349,7 @@ export function BatchPrint() {
                 <Select.Option value="monochromeOnly">仅黑白线段（稳定推荐）</Select.Option>
                 <Select.Option value="bitmapOnly">仅位图（部分驱动易白纸）</Select.Option>
                 <Select.Option value="compatibility">诊断混合模式</Select.Option>
+                <Select.Option value="chromiumBitmap">Chromium 位图打印（实验）</Select.Option>
               </Select>
               <Space>
                 <Button icon={<IconRefresh />} loading={loading} onClick={() => void loadInitial()}>
@@ -541,6 +542,7 @@ function submitModeText(mode: PrintSubmitMode) {
     monochromeOnly: '仅黑白线段',
     bitmapOnly: '仅位图',
     compatibility: '诊断混合模式',
+    chromiumBitmap: 'Chromium 位图打印',
   };
   return textMap[mode];
 }

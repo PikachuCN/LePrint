@@ -126,7 +126,7 @@ export interface TemplateListResponse {
 }
 
 export interface TemplateExportResponse {
-  app: 'label-print-server';
+  app: 'LePrint' | 'label-print-server';
   schemaVersion: number;
   exportedAt: string;
   templates: LabelTemplate[];
@@ -207,7 +207,11 @@ export type PrintJobStatus =
   | 'failed'
   | 'cancelled';
 
-export type PrintSubmitMode = 'compatibility' | 'bitmapOnly' | 'monochromeOnly';
+export type PrintSubmitMode =
+  | 'compatibility'
+  | 'bitmapOnly'
+  | 'monochromeOnly'
+  | 'chromiumBitmap';
 
 export type PrintPlacement =
   | 'topLeft'
@@ -272,6 +276,10 @@ export interface PrintHistoryResponse {
   items: PrintHistoryItem[];
   page: number;
   pageSize: number;
+}
+
+export interface ClearPrintHistoryResponse {
+  deleted: number;
 }
 
 export interface GenerateTemplateRequest {

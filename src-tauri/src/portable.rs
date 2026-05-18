@@ -15,18 +15,11 @@ pub struct PortablePaths {
 }
 
 pub fn app_data_dir() -> PathBuf {
-    std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("LabelPrintServer")
-}
-
-pub fn temp_dir() -> PathBuf {
-    std::env::temp_dir().join("LabelPrintServer")
+    executable_dir().join("Data")
 }
 
 pub fn portable_paths() -> PortablePaths {
-    portable_paths_from(app_data_dir(), temp_dir())
+    portable_paths_from(app_data_dir())
 }
 
 pub fn ensure_portable_paths() -> io::Result<PortablePaths> {
@@ -39,11 +32,12 @@ pub fn ensure_portable_paths() -> io::Result<PortablePaths> {
     Ok(paths)
 }
 
-fn portable_paths_from(app_data_dir: PathBuf, temp_dir: PathBuf) -> PortablePaths {
+fn portable_paths_from(app_data_dir: PathBuf) -> PortablePaths {
     let logs_dir = app_data_dir.join("logs");
     let config_path = app_data_dir.join("config.json");
     let data_dir = app_data_dir.join("data");
     let certs_dir = app_data_dir.join("certs");
+    let temp_dir = app_data_dir.join("temp");
     let database_path = data_dir.join("label_print.db");
 
     PortablePaths {
@@ -61,29 +55,31 @@ fn ensure_dir(path: &Path) -> io::Result<()> {
     fs::create_dir_all(path)
 }
 
+fn executable_dir() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(Path::to_path_buf))
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_else(std::env::temp_dir)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn portable_paths_follow_required_layout() {
-        let paths = portable_paths_from(
-            PathBuf::from(r"C:\Users\tester\AppData\Roaming\LabelPrintServer"),
-            PathBuf::from(r"C:\Temp\LabelPrintServer"),
-        );
+        let paths = portable_paths_from(PathBuf::from(r"C:\Tools\LePrint\Data"));
 
-        assert_eq!(
-            paths.logs_dir,
-            PathBuf::from(r"C:\Users\tester\AppData\Roaming\LabelPrintServer\logs")
-        );
+        assert_eq!(paths.logs_dir, PathBuf::from(r"C:\Tools\LePrint\Data\logs"));
         assert_eq!(
             paths.database_path,
-            PathBuf::from(r"C:\Users\tester\AppData\Roaming\LabelPrintServer\data\label_print.db")
+            PathBuf::from(r"C:\Tools\LePrint\Data\data\label_print.db")
         );
         assert_eq!(
             paths.config_path,
-            PathBuf::from(r"C:\Users\tester\AppData\Roaming\LabelPrintServer\config.json")
+            PathBuf::from(r"C:\Tools\LePrint\Data\config.json")
         );
-        assert_eq!(paths.temp_dir, PathBuf::from(r"C:\Temp\LabelPrintServer"));
+        assert_eq!(paths.temp_dir, PathBuf::from(r"C:\Tools\LePrint\Data\temp"));
     }
 }

@@ -61,7 +61,7 @@
 当前调试页也支持导出预览 PNG 和最终 PNG。最终 PNG 会写入：
 
 ```text
-%TEMP%/LabelPrintServer/
+Data/temp/
 ```
 
 当标签和纸张同尺寸时，`offsetXmm`、`offsetYmm` 会让内容向纸外裁切，肉眼可能只看到边缘变化；当标签小于纸张时，建议先用 `placement` 选择左上、居中、右下等基准位置，再用偏移做细调。

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     api::{print_jobs, routes::ApiState},
+    error::{self, ErrorCode},
     storage::db::PrintHistoryItem,
 };
 
@@ -24,6 +25,12 @@ pub struct HistoryResponse {
     pub items: Vec<PrintHistoryItem>,
     pub page: u32,
     pub page_size: u32,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClearHistoryResponse {
+    pub deleted: usize,
 }
 
 pub async fn list(
@@ -63,6 +70,36 @@ pub async fn reprint(
             })?;
 
     print_jobs::enqueue_print_job(state, request).await
+}
+
+pub async fn delete_one(
+    State(state): State<ApiState>,
+    Path(history_id): Path<i64>,
+) -> Result<StatusCode, Response> {
+    let deleted = state
+        .database
+        .delete_print_history(history_id)
+        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+
+    if deleted {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(error::api_error_with_details(
+            StatusCode::NOT_FOUND,
+            ErrorCode::InvalidData,
+            "未找到历史打印记录",
+            serde_json::json!({ "historyId": history_id }),
+        ))
+    }
+}
+
+pub async fn clear(State(state): State<ApiState>) -> Result<Json<ClearHistoryResponse>, Response> {
+    let deleted = state
+        .database
+        .clear_print_history()
+        .map_err(|error| error_response(StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
+
+    Ok(Json(ClearHistoryResponse { deleted }))
 }
 
 fn error_response(status: StatusCode, message: String) -> Response {

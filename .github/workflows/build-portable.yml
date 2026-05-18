@@ -1,0 +1,83 @@
+name: 构建便携版
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-portable:
+    name: Windows 便携版构建
+    runs-on: windows-latest
+
+    steps:
+      - name: 拉取源码
+        uses: actions/checkout@v4
+
+      - name: 安装 Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: 缓存 Rust 构建目录
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: 安装 pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+          run_install: false
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: 构建便携 exe
+        shell: pwsh
+        run: .\scripts\build-portable.ps1
+
+      - name: 上传便携版产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: label-print-server-portable
+          path: |
+            dist/label-print-server.exe
+            dist/label-print-server.exe.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: 发布便携版
+    needs: build-portable
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: 下载便携版产物
+        uses: actions/download-artifact@v4
+        with:
+          name: label-print-server-portable
+          path: dist
+
+      - name: 发布 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/label-print-server.exe
+            dist/label-print-server.exe.sha256
+          generate_release_notes: true

@@ -1,6 +1,6 @@
 use axum::{
     middleware,
-    routing::{get, post},
+    routing::{delete, get, post},
     Router,
 };
 use std::path::PathBuf;
@@ -104,7 +104,14 @@ pub fn router(state: ApiState) -> Router {
             "/api/v1/print/jobs/{jobId}",
             get(print_jobs::get).delete(print_jobs::cancel),
         )
-        .route("/api/v1/print/history", get(history::list))
+        .route(
+            "/api/v1/print/history",
+            get(history::list).delete(history::clear),
+        )
+        .route(
+            "/api/v1/print/history/{historyId}",
+            delete(history::delete_one),
+        )
         .route(
             "/api/v1/print/history/{historyId}/reprint",
             post(history::reprint),

@@ -134,8 +134,8 @@ function App() {
         <div className="app-brand">
           <div className="app-brand-mark">LP</div>
           <div>
-            <Text className="app-brand-title">标签打印服务</Text>
-            <Text className="app-brand-subtitle">本地便携版</Text>
+            <Text className="app-brand-title">LePrint</Text>
+            <Text className="app-brand-subtitle">功能强大的Web打印组件</Text>
           </div>
         </div>
         <Menu

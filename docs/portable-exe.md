@@ -28,6 +28,37 @@ dist/label-print-server.exe
 
 前端 Vite 构建输出目录为 `frontend-dist/`，Tauri 会把该目录的静态资源编译进 release exe。`dist/` 只保留最终便携 exe 和 SHA256 校验文件，避免重复构建时 Vite 清理目录误删或锁定 exe。
 
+## GitHub Actions 自动构建
+
+仓库提供 `.github/workflows/build-portable.yml`，用于在 GitHub Actions 中自动构建便携版 exe。该工作流复用本地构建脚本：
+
+```powershell
+.\scripts\build-portable.ps1
+```
+
+触发规则：
+
+1. 推送到 `main` 或 `master` 分支时自动构建。
+2. 向 `main` 或 `master` 发起 Pull Request 时自动构建。
+3. 手动执行 `workflow_dispatch` 时自动构建。
+4. 推送 `v*` 标签时自动构建，并把产物发布到 GitHub Release。
+
+工作流产物：
+
+```text
+label-print-server.exe
+label-print-server.exe.sha256
+```
+
+普通分支和 Pull Request 构建完成后，可在 Actions 页面下载 artifact。发布正式版本时，建议使用语义化标签，例如：
+
+```powershell
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+标签构建成功后，GitHub Release 会自动附带 `dist/label-print-server.exe` 和 `dist/label-print-server.exe.sha256`。CI 只负责自动构建和上传产物，真实打印机、WebView2 Runtime 安装引导和旋转标签打印仍需要在 Windows 实机上人工验收。
+
 ## 单文件资源原则
 
 最终 exe 必须包含：
@@ -49,29 +80,34 @@ dist/label-print-server.exe
 http://127.0.0.1:17888/demo
 ```
 
-## 用户数据目录
+## 运行期 Data 目录
 
-运行期间允许写入用户目录：
+运行期间必须把配置、数据库、日志、证书和临时位图写入 exe 同级的 `Data/` 目录，方便整体复制携带：
 
 ```text
-%APPDATA%/LabelPrintServer/
-%APPDATA%/LabelPrintServer/config.json
-%APPDATA%/LabelPrintServer/logs/
-%APPDATA%/LabelPrintServer/data/label_print.db
-%APPDATA%/LabelPrintServer/certs/
-%TEMP%/LabelPrintServer/
+label-print-server.exe
+Data/
+Data/config.json
+Data/logs/
+Data/data/label_print.db
+Data/certs/
+Data/temp/
 ```
 
-不得默认写入 `Program Files`。
+不得默认写入 `%APPDATA%`、`%TEMP%` 或 `Program Files`。如果用户把 exe 复制到新目录，新的运行期配置和数据库也会跟随新目录下的 `Data/`。
 
 当前初始化版本启动时会自动创建：
 
-- `%APPDATA%/LabelPrintServer/logs/`
-- `%APPDATA%/LabelPrintServer/data/`
-- `%APPDATA%/LabelPrintServer/certs/`
-- `%TEMP%/LabelPrintServer/`
+- `Data/logs/`
+- `Data/data/`
+- `Data/certs/`
+- `Data/temp/`
 
-如果 `%APPDATA%/LabelPrintServer/config.json` 不存在，程序会写入默认配置。默认配置只监听 `127.0.0.1`，局域网访问保持关闭。
+如果 `Data/config.json` 不存在，程序会写入默认配置。默认配置只监听 `127.0.0.1`，局域网访问保持关闭。
+
+## 命令行窗口
+
+调试模式保留命令行窗口，方便开发时查看 `tracing` 输出。Release 构建使用 Windows GUI 子系统隐藏命令行窗口，日志写入 `Data/logs/`。
 
 ## URL Scheme
 

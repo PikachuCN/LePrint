@@ -16,7 +16,7 @@ pub fn create_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     let menu = Menu::with_items(app, &[&show, &hide, &separator, &quit])?;
 
     TrayIconBuilder::with_id("main-tray")
-        .tooltip("标签打印服务正在运行")
+        .tooltip("LePrint 正在运行")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {

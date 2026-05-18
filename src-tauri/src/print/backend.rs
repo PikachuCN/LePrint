@@ -65,6 +65,7 @@ pub enum PrintSubmitMode {
     Compatibility,
     BitmapOnly,
     MonochromeOnly,
+    ChromiumBitmap,
 }
 
 impl PrintSubmitMode {
@@ -73,6 +74,7 @@ impl PrintSubmitMode {
             Self::Compatibility => "compatibility",
             Self::BitmapOnly => "bitmapOnly",
             Self::MonochromeOnly => "monochromeOnly",
+            Self::ChromiumBitmap => "chromiumBitmap",
         }
     }
 }

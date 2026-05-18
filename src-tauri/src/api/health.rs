@@ -15,7 +15,7 @@ pub async fn health() -> Json<HealthResponse> {
     Json(HealthResponse {
         ok: true,
         version: env!("CARGO_PKG_VERSION"),
-        app: "label-print-server",
+        app: "LePrint",
         server_time: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
     })
 }

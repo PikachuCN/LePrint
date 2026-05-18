@@ -191,6 +191,7 @@ px = mm / 25.4 * dpi
   "heightMm": 6,
   "binding": "assetName",
   "style": {
+    "fontFamily": "Microsoft YaHei",
     "fontSizePt": 10,
     "autoFit": true,
     "bold": true
@@ -218,7 +219,7 @@ px = mm / 25.4 * dpi
 }
 ```
 
-当前 GDI 预览路径和结构化 HTML 路径都已接入自动缩放。HTML 路径会等待字体加载完成后设置 `window.__LABEL_READY__ = true`，后续 WebView2 捕获可以复用同一套就绪信号。
+`fontFamily` 用于指定文本组件字体，例如 `Microsoft YaHei`、`SimSun`、`SimHei`、`KaiTi`、`FangSong`、`Arial`、`Consolas`。当前 GDI 预览路径和结构化 HTML 路径都已接入字体和自动缩放。HTML 路径会等待字体加载完成后设置 `window.__LABEL_READY__ = true`，后续 WebView2 捕获可以复用同一套就绪信号。
 
 `text` 字段也支持变量插值，因此可以写组合文案，而不是只能选择固定文本或单个绑定字段：
 
@@ -727,7 +728,7 @@ HTML 和 CSS 都支持 `{{field}}`、`{{receiver.name}}` 变量插值。服务�
 
 ```json
 {
-  "app": "label-print-server",
+  "app": "LePrint",
   "schemaVersion": 1,
   "exportedAt": "2026-05-10T16:00:00+08:00",
   "templates": []

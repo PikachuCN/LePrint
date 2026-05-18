@@ -247,7 +247,7 @@ pub fn print_gdi_self_test(
     let job = PrintBitmapJob {
         job_id: "gdi-self-test".to_string(),
         printer_name: printer_name.to_string(),
-        document_name: "LabelPrintServer GDI 自检页".to_string(),
+        document_name: "LePrint GDI 自检页".to_string(),
         bitmap: crate::render::bitmap_ops::Bitmap {
             width_px: 1,
             height_px: 1,
@@ -766,9 +766,9 @@ fn write_print_diagnostic(job: &PrintBitmapJob, stage: &str, message: &str) {
 }
 
 fn print_diagnostic_logs_dir() -> Option<std::path::PathBuf> {
-    std::env::var_os("APPDATA")
-        .map(std::path::PathBuf::from)
-        .map(|path| path.join("LabelPrintServer").join("logs"))
+    std::env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(|parent| parent.join("Data").join("logs")))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

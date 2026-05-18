@@ -7,8 +7,8 @@ export function Dashboard() {
     <Space direction="vertical" size="large" className="page-stack">
       <Alert
         type="info"
-        title="项目已进入便携式标签打印服务器初始化阶段"
-        content="当前版本提供 Tauri + React 桌面壳、本地健康检查 API、中文规范和便携构建脚本。"
+        title="LePrint 便携式 Web 打印组件"
+        content="当前版本提供 Tauri + React 桌面壳、本地打印 API、模板管理、打印历史和便携 Data 目录。"
       />
       <Descriptions
         column={1}

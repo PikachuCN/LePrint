@@ -392,15 +392,20 @@ fn run_print_job(
                 None,
             );
 
-            backend.print_bitmap_batch(PrintBitmapBatchJob {
+            let print_job = PrintBitmapBatchJob {
                 job_id: job_id.clone(),
                 printer_name: request.printer_name.clone(),
-                document_name: format!("LabelPrintServer {job_id}"),
+                document_name: format!("LePrint {job_id}"),
                 pages,
                 copies: request.copies.max(1),
                 debug_grid: request.options.debug_grid,
                 submit_mode: request.options.submit_mode,
-            })?;
+            };
+            if matches!(request.options.submit_mode, PrintSubmitMode::ChromiumBitmap) {
+                crate::print::chromium::print_bitmap_batch(&state.app_handle, print_job)?;
+            } else {
+                backend.print_bitmap_batch(print_job)?;
+            }
             printed_items = items.len();
             update_job(
                 &state,

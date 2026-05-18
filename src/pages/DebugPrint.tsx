@@ -358,11 +358,8 @@ export function DebugPrint() {
   function buildPreviewRequest(): TemplatePreviewRequest {
     return {
       templateId: selectedTemplateId,
-      data: {
-        assetCode: 'FA-2026-0001',
-        assetName: 'ThinkPad X1',
-        department: 'IT 部门',
-      },
+      template: selectedTemplate,
+      data: resolveCalibrationData(selectedTemplate, selectedPaper),
       options: {
         debugGrid,
         rotation: calibration.rotation,
@@ -602,13 +599,7 @@ export function DebugPrint() {
         printerName: calibration.printerName,
         templateId: selectedTemplateId,
         copies: 1,
-        data: [
-          {
-            assetCode: `CAL-${paperSizeKey(selectedPaper.widthMm, selectedPaper.heightMm)}`,
-            assetName: '校准测试',
-            department: selectedPaper.name,
-          },
-        ],
+        data: [resolveCalibrationData(selectedTemplate, selectedPaper)],
         options: {
           debugGrid,
           dpi: calibration.dpi,
@@ -896,6 +887,7 @@ export function DebugPrint() {
                 <Select.Option value="monochromeOnly">仅黑白线段（稳定推荐）</Select.Option>
                 <Select.Option value="bitmapOnly">仅位图（清晰但部分驱动易白纸）</Select.Option>
                 <Select.Option value="compatibility">诊断混合模式（易触发驱动异常）</Select.Option>
+                <Select.Option value="chromiumBitmap">Chromium 位图打印（实验）</Select.Option>
               </Select>
             </Form.Item>
             <Space>
@@ -1087,6 +1079,16 @@ function templateCalibrationDefaults(template: LabelTemplate | undefined): Parti
   };
 }
 
+function resolveCalibrationData(template: LabelTemplate | undefined, paper: PrinterPaper): Record<string, unknown> {
+  const firstTemplateData = template?.testData?.find(isPlainRecord);
+  return {
+    assetCode: `CAL-${paperSizeKey(paper.widthMm, paper.heightMm)}`,
+    assetName: '校准测试',
+    department: paper.name,
+    ...(firstTemplateData ?? {}),
+  };
+}
+
 function calibrationEquals(left: PrinterCalibration, right: PrinterCalibration) {
   return (
     left.printerName === right.printerName &&
@@ -1168,4 +1170,8 @@ function roundMm(value: number) {
 
 function formatMm(value: number) {
   return Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/\.?0+$/, '');
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

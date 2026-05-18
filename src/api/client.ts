@@ -2,6 +2,7 @@ import type {
   CreatePrintJobRequest,
   CreatePrintJobResponse,
   AiSettingsResponse,
+  ClearPrintHistoryResponse,
   ClearPrinterQueueResponse,
   HealthResponse,
   GenerateTemplateRequest,
@@ -262,6 +263,25 @@ export async function reprintHistory(historyId: number): Promise<CreatePrintJobR
     throw new Error(`重打任务失败：${response.status}`);
   }
   return response.json() as Promise<CreatePrintJobResponse>;
+}
+
+export async function deletePrintHistory(historyId: number): Promise<void> {
+  const response = await fetch(`${baseUrl}/print/history/${historyId}`, {
+    method: 'DELETE',
+  });
+  if (!response.ok) {
+    throw new Error(await responseErrorMessage(response, `删除打印历史失败：${response.status}`));
+  }
+}
+
+export async function clearPrintHistory(): Promise<ClearPrintHistoryResponse> {
+  const response = await fetch(`${baseUrl}/print/history`, {
+    method: 'DELETE',
+  });
+  if (!response.ok) {
+    throw new Error(await responseErrorMessage(response, `清空打印历史失败：${response.status}`));
+  }
+  return response.json() as Promise<ClearPrintHistoryResponse>;
 }
 
 export async function createPrintJob(

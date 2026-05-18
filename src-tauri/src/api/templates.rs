@@ -405,7 +405,7 @@ async fn render_bitmap_for_request(
 
 fn export_response(templates: Vec<LabelTemplate>) -> TemplateExportResponse {
     TemplateExportResponse {
-        app: "label-print-server",
+        app: "LePrint",
         schema_version: 1,
         exported_at: Utc::now().to_rfc3339(),
         templates,

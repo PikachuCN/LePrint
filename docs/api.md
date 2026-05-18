@@ -65,7 +65,7 @@ Host: 127.0.0.1:17888
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "LabelPrintServer 本地标签打印 API",
+    "title": "LePrint 本地标签打印 API",
     "version": "0.1.0"
   },
   "servers": [
@@ -103,7 +103,7 @@ Host: 127.0.0.1:17888
 {
   "ok": true,
   "version": "0.1.0",
-  "app": "label-print-server",
+  "app": "LePrint",
   "serverTime": "2026-05-10T12:00:00Z"
 }
 ```
@@ -450,7 +450,7 @@ Host: 127.0.0.1:17888
 
 ```json
 {
-  "app": "label-print-server",
+  "app": "LePrint",
   "schemaVersion": 1,
   "exportedAt": "2026-05-10T16:00:00+08:00",
   "templates": [
@@ -772,7 +772,7 @@ Content-Type: application/json
 
 `options` 当前支持调试网格、目标纸张、旋转、镜像、缩放、贴放位置、毫米偏移和像素裁剪。处理顺序是：先按模板自身尺寸渲染标签位图，再对标签位图做裁剪、镜像、旋转、缩放，最后创建最终纸张尺寸的白底位图，并按 `placement + offsetXmm / offsetYmm` 把标签图贴放到纸张画布上。`placement` 默认 `topLeft`，可选 `center`、`bottomRight` 等九宫格位置；`offsetXmm / offsetYmm` 是在该基准位置上继续微调。`options.paper` 是最终纸张尺寸；显式传入后不会被 `scaleX / scaleY` 自动撑大，缩放只改变标签图在纸张上的占用。模板 `40 x 80mm` 在 `rotation: 90` 或 `270` 时推荐纸张为 `80 x 40mm`。如果不传 `options.paper`，后端按旋转/缩放后的标签外接尺寸自动推导纸张。
 
-文本组件的 `style.verticalAlign` 支持 `top`、`middle`、`bottom`。预览和打印使用同一套 HTML 生成逻辑，`middle` 会在组件框内垂直居中。
+文本组件的 `style.fontFamily` 用于指定字体，例如 `Microsoft YaHei`、`SimSun`、`SimHei`、`KaiTi`、`FangSong`、`Arial`、`Consolas`。`style.verticalAlign` 支持 `top`、`middle`、`bottom`。预览和打印使用同一套 HTML 生成逻辑，`middle` 会在组件框内垂直居中。
 
 结构化模板的文本、矩形、二维码和条形码组件都支持统一 `style.border`。如果只传 `widthPx`，后端会默认补齐 `color: "#000"` 和 `style: "solid"`；`widthPx: 0` 表示不绘制边框。文本组件 `text` 字段支持轻量行内标记：`++下划线++`、`~~删除线~~`、`^上标^`、`~下标~`。行内标记仅作用于 `text` 字段，单独 `binding` 输出纯文本。
 
@@ -780,7 +780,7 @@ Content-Type: application/json
 
 ## POST /templates/render/export
 
-导出最终渲染 PNG。该接口与预览接口使用同样的请求体，但会把经过 BitmapOps 处理后的 PNG 写入 `%TEMP%/LabelPrintServer/`，并同时返回 `dataUrl` 便于网页下载。
+导出最终渲染 PNG。该接口与预览接口使用同样的请求体，但会把经过 BitmapOps 处理后的 PNG 写入软件目录 `Data/temp/`，并同时返回 `dataUrl` 便于网页下载。
 
 请求示例：
 
@@ -819,7 +819,7 @@ Content-Type: application/json
   "widthPx": 480,
   "heightPx": 320,
   "fileName": "render-asset-50x30-1788888888888.png",
-  "path": "C:\\Users\\tester\\AppData\\Local\\Temp\\LabelPrintServer\\render-asset-50x30-1788888888888.png",
+  "path": "C:\\Tools\\LePrint\\Data\\temp\\render-asset-50x30-1788888888888.png",
   "dataUrl": "data:image/png;base64,..."
 }
 ```
@@ -928,13 +928,14 @@ Content-Type: application/json
 
 `options.dpi` 是本次打印渲染 DPI。显式传入时优先使用请求值；未传时优先使用模板 `printSettings.dpi`；仍未设置时读取目标打印机能力中的 DPI；最后才回退模板 `size.dpi`。建议在模板编辑器中绑定默认打印机和纸张，让 300dpi 标签机从模板开始就按 300dpi 渲染，避免最终 GDI 阶段放大 203dpi 位图导致边缘变糊。
 
-`options.submitMode` 用于排查不同标签机驱动对 GDI 位图和基础线段的兼容性，默认是 `monochromeOnly`，优先保证连续打印稳定：
+`options.submitMode` 用于排查不同标签机驱动对 GDI 位图、基础线段和 Chromium 打印系统的兼容性，默认是 `monochromeOnly`，优先保证连续打印稳定：
 
 - `monochromeOnly`：只绘制黑白线段，连续打印最稳定，适合标签、二维码、条码和黑白文字。
 - `bitmapOnly`：只提交 `StretchDIBits` 位图，字体边缘通常更清晰，但部分标签机驱动可能第二次开始白纸。
 - `compatibility`：先提交位图，再叠加黑白线段，仅作为诊断模式保留；对部分驱动可能出现乱码或队列错误。
+- `chromiumBitmap`：把 BitmapOps 后的最终纸张 PNG 包成自包含 HTML，交给 WebView2/Chromium 打印系统，作为实验兼容模式用于对比测试。
 
-后端会在真正提交 GDI 作业前读取打印机状态。若打印机处于 `paused`、`offline` 或 `error`，任务会失败并返回中文提示，不会继续向 Windows 队列提交新作业；`ready`、`printing` 和部分驱动只能返回的 `unknown` 状态允许继续提交。
+后端会在真正提交打印作业前读取打印机状态。若打印机处于 `paused`、`offline` 或 `error`，任务会失败并返回中文提示，不会继续向 Windows 队列提交新作业；`ready`、`printing` 和部分驱动只能返回的 `unknown` 状态允许继续提交。
 
 创建打印 DC 前会通过 `OpenPrinterW` 和 `DocumentPropertiesW` 读取驱动默认 `DEVMODE`，再设置自定义纸张宽高和方向，单位由毫米换算为 Windows 要求的 0.1mm，并交给驱动合并校验。GDI 绘制时会读取打印机 `LOGPIXELSX / LOGPIXELSY`，按最终纸张物理尺寸换算目标设备像素，并从驱动声明的可打印原点绘制，避免模板 DPI 和打印机 DPI 不一致导致压缩或拉伸。不同打印机驱动对自定义纸张支持差异很大，如果驱动拒绝该尺寸，任务可能返回 GDI 相关错误或仍按驱动默认纸张输出。
 
@@ -1035,6 +1036,42 @@ Host: 127.0.0.1:17888
   "page": 1,
   "pageSize": 20
 }
+```
+
+## DELETE /print/history
+
+清空全部打印历史。该操作只删除历史列表记录，不会删除打印任务表中的任务状态，也不会影响当前正在执行的打印队列。
+
+请求示例：
+
+```http
+DELETE /api/v1/print/history HTTP/1.1
+Host: 127.0.0.1:17888
+```
+
+响应示例：
+
+```json
+{
+  "deleted": 12
+}
+```
+
+## DELETE /print/history/{historyId}
+
+删除单条打印历史。删除后无法再从这条历史记录发起重打。
+
+请求示例：
+
+```http
+DELETE /api/v1/print/history/1 HTTP/1.1
+Host: 127.0.0.1:17888
+```
+
+成功响应：
+
+```http
+HTTP/1.1 204 No Content
 ```
 
 ## POST /print/history/{historyId}/reprint
@@ -1138,7 +1175,7 @@ Content-Type: application/json
 
 ## PUT /ai/settings
 
-保存 OpenAI-compatible provider 配置。`apiKey` 仅写入本机 `%APPDATA%/LabelPrintServer/config.json`，不会写入日志或响应；留空或省略表示沿用已保存密钥。
+保存 OpenAI-compatible provider 配置。`apiKey` 仅写入本机软件目录 `Data/config.json`，不会写入日志或响应；留空或省略表示沿用已保存密钥。
 
 请求示例：
 

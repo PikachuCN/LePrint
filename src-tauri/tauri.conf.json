@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "标签打印服务",
+  "productName": "LePrint",
   "version": "0.1.0",
   "identifier": "com.labelprint.server",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "标签打印服务",
+        "title": "LePrint",
         "width": 1180,
         "height": 760,
         "minWidth": 960,

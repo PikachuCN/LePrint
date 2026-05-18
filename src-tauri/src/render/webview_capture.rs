@@ -139,7 +139,7 @@ fn start_html_render_on_main_thread(
             CAPTURE_WINDOW_LABEL,
             WebviewUrl::External(blank_url),
         )
-        .title("LabelPrintServer Hidden Renderer")
+        .title("LePrint Hidden Renderer")
         .inner_size(width_px as f64, height_px as f64)
         .position(-32000.0, -32000.0)
         .resizable(false)
@@ -425,6 +425,7 @@ fn render_html_placeholder_bitmap(template: &LabelTemplate) -> Result<Bitmap, St
             locked: None,
         },
         "HTML 模板预览将在 WebView2 捕获里程碑接入",
+        None,
         9.0,
         false,
         false,
@@ -559,6 +560,7 @@ impl GdiCanvas {
                     } else {
                         rich_text_to_plain_text(&text)
                     },
+                    component.style.font_family.as_deref(),
                     component.style.font_size_pt.unwrap_or(9.0),
                     component.style.bold.unwrap_or(false),
                     component.style.italic.unwrap_or(false),
@@ -637,6 +639,7 @@ impl GdiCanvas {
         &self,
         base: &ComponentBase,
         text: &str,
+        font_family: Option<&str>,
         font_size_pt: f64,
         bold: bool,
         italic: bool,
@@ -673,6 +676,7 @@ impl GdiCanvas {
                 font_size_pt,
                 min_font_size_pt,
                 max_font_size_pt,
+                font_family,
                 bold,
                 italic,
                 align,
@@ -682,7 +686,7 @@ impl GdiCanvas {
             font_size_pt
         };
 
-        let font = create_font(resolved_font_size_pt, self.dpi, bold, italic)?;
+        let font = create_font(font_family, resolved_font_size_pt, self.dpi, bold, italic)?;
         let old_font = unsafe { SelectObject(self.memory_dc, font) };
         unsafe {
             SetBkMode(self.memory_dc, TRANSPARENT as i32);
@@ -750,6 +754,7 @@ impl GdiCanvas {
         font_size_pt: f64,
         min_font_size_pt: Option<f64>,
         max_font_size_pt: Option<f64>,
+        font_family: Option<&str>,
         bold: bool,
         italic: bool,
         align: Option<&str>,
@@ -766,7 +771,7 @@ impl GdiCanvas {
 
         for _ in 0..12 {
             let mid = (low + high) / 2.0;
-            if self.text_fits(rect, text, mid, bold, italic, align, multiline)? {
+            if self.text_fits(rect, text, font_family, mid, bold, italic, align, multiline)? {
                 low = mid;
             } else {
                 high = mid;
@@ -781,14 +786,23 @@ impl GdiCanvas {
         &self,
         rect: RECT,
         text: &str,
+        font_family: Option<&str>,
         font_size_pt: f64,
         bold: bool,
         italic: bool,
         align: Option<&str>,
         multiline: bool,
     ) -> Result<bool, String> {
-        let measured =
-            self.measure_text_rect(rect, text, font_size_pt, bold, italic, align, multiline)?;
+        let measured = self.measure_text_rect(
+            rect,
+            text,
+            font_family,
+            font_size_pt,
+            bold,
+            italic,
+            align,
+            multiline,
+        )?;
         let available_width = rect.right - rect.left;
         let available_height = rect.bottom - rect.top;
         let measured_width = measured.right - measured.left;
@@ -802,13 +816,14 @@ impl GdiCanvas {
         &self,
         rect: RECT,
         text: &str,
+        font_family: Option<&str>,
         font_size_pt: f64,
         bold: bool,
         italic: bool,
         align: Option<&str>,
         multiline: bool,
     ) -> Result<RECT, String> {
-        let font = create_font(font_size_pt, self.dpi, bold, italic)?;
+        let font = create_font(font_family, font_size_pt, self.dpi, bold, italic)?;
         let old_font = unsafe { SelectObject(self.memory_dc, font) };
         let mut measure_rect = rect;
         let mut text_utf16 = to_wide(text);
@@ -942,6 +957,7 @@ impl GdiCanvas {
             self.draw_text_box(
                 &text_base,
                 value,
+                None,
                 6.0,
                 false,
                 false,
@@ -1156,13 +1172,14 @@ fn bitmap_info(width_px: u32, height_px: u32) -> BITMAPINFO {
 }
 
 fn create_font(
+    font_family: Option<&str>,
     font_size_pt: f64,
     dpi: u32,
     bold: bool,
     italic: bool,
 ) -> Result<*mut c_void, String> {
     let height = -(font_size_pt / 72.0 * f64::from(dpi)).round() as i32;
-    let face_name = to_wide("Microsoft YaHei");
+    let face_name = to_wide(safe_font_family(font_family));
     let font = unsafe {
         CreateFontW(
             height,
@@ -1185,6 +1202,20 @@ fn create_font(
         return Err("创建字体失败".to_string());
     }
     Ok(font)
+}
+
+fn safe_font_family(font_family: Option<&str>) -> &str {
+    let Some(font_family) = font_family.map(str::trim).filter(|value| !value.is_empty()) else {
+        return "Microsoft YaHei";
+    };
+    if font_family
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, ' ' | '-' | '_' | ','))
+    {
+        font_family
+    } else {
+        "Microsoft YaHei"
+    }
 }
 
 fn draw_text_flags(align: Option<&str>, ellipsis: bool, multiline: bool) -> u32 {

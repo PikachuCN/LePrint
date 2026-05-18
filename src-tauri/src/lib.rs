@@ -61,5 +61,5 @@ pub fn run() {
             }
         })
         .run(tauri::generate_context!())
-        .expect("启动标签打印服务失败");
+        .expect("启动 LePrint 失败");
 }

@@ -94,7 +94,7 @@ mod tests {
     #[test]
     fn empty_runtime_version_is_ignored() {
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-        let missing = read_runtime_version(&hkcu, r"Software\LabelPrintServer\MissingWebView2", 0);
+        let missing = read_runtime_version(&hkcu, r"Software\LePrint\MissingWebView2", 0);
 
         assert!(missing.is_none());
     }

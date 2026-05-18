@@ -128,6 +128,16 @@ impl Database {
         list_print_history(&connection, page, page_size)
     }
 
+    pub fn delete_print_history(&self, history_id: i64) -> Result<bool, DbError> {
+        let connection = open_configured(&self.path)?;
+        delete_print_history(&connection, history_id)
+    }
+
+    pub fn clear_print_history(&self) -> Result<usize, DbError> {
+        let connection = open_configured(&self.path)?;
+        clear_print_history(&connection)
+    }
+
     pub fn get_printer_calibration(
         &self,
         printer_name: &str,
@@ -445,6 +455,19 @@ fn list_print_history(
         items.push(row?);
     }
     Ok(items)
+}
+
+fn delete_print_history(connection: &Connection, history_id: i64) -> Result<bool, DbError> {
+    let affected = connection.execute(
+        "DELETE FROM print_history WHERE id = ?1",
+        params![history_id],
+    )?;
+    Ok(affected > 0)
+}
+
+fn clear_print_history(connection: &Connection) -> Result<usize, DbError> {
+    let affected = connection.execute("DELETE FROM print_history", [])?;
+    Ok(affected)
 }
 
 fn get_printer_calibration(

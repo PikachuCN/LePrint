@@ -10,9 +10,9 @@ fn openapi_spec() -> Value {
     json!({
         "openapi": "3.1.0",
         "info": {
-            "title": "LabelPrintServer 本地标签打印 API",
+            "title": "LePrint 本地标签打印 API",
             "version": env!("CARGO_PKG_VERSION"),
-            "description": "Windows 优先的便携式本地标签打印服务接口描述。"
+            "description": "LePrint 便携式本地 Web 打印组件接口描述。"
         },
         "servers": [
             {
@@ -61,7 +61,7 @@ fn openapi_spec() -> Value {
                                             "value": {
                                                 "ok": true,
                                                 "version": "0.1.0",
-                                                "app": "label-print-server",
+                                                "app": "LePrint",
                                                 "serverTime": "2026-05-10T12:00:00Z"
                                             }
                                         }
@@ -519,6 +519,39 @@ fn openapi_spec() -> Value {
                                     "schema": { "$ref": "#/components/schemas/HistoryResponse" }
                                 }
                             }
+                        }
+                    }
+                },
+                "delete": {
+                    "tags": ["打印"],
+                    "summary": "清空打印历史",
+                    "responses": {
+                        "200": {
+                            "description": "清空结果",
+                            "content": {
+                                "application/json": {
+                                    "schema": { "$ref": "#/components/schemas/ClearHistoryResponse" }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "/print/history/{historyId}": {
+                "delete": {
+                    "tags": ["打印"],
+                    "summary": "删除单条打印历史",
+                    "parameters": [
+                        {
+                            "name": "historyId",
+                            "in": "path",
+                            "required": true,
+                            "schema": { "type": "integer" }
+                        }
+                    ],
+                    "responses": {
+                        "204": {
+                            "description": "已删除"
                         }
                     }
                 }
@@ -1132,8 +1165,8 @@ fn schemas() -> Value {
         },
         "PrintSubmitMode": {
             "type": "string",
-            "enum": ["compatibility", "bitmapOnly", "monochromeOnly"],
-            "description": "GDI 提交模式。默认使用 monochromeOnly 稳定模式；bitmapOnly 和 compatibility 主要用于诊断驱动兼容性。"
+            "enum": ["compatibility", "bitmapOnly", "monochromeOnly", "chromiumBitmap"],
+            "description": "打印提交模式。默认使用 monochromeOnly 稳定模式；bitmapOnly 和 compatibility 用于诊断 GDI 驱动兼容性，chromiumBitmap 用于实验性 WebView2/Chromium 位图打印。"
         },
         "PrintPaper": {
             "type": "object",
@@ -1185,6 +1218,12 @@ fn schemas() -> Value {
                 },
                 "page": { "type": "integer" },
                 "pageSize": { "type": "integer" }
+            }
+        },
+        "ClearHistoryResponse": {
+            "type": "object",
+            "properties": {
+                "deleted": { "type": "integer" }
             }
         },
         "PrintHistoryItem": {
@@ -1344,6 +1383,10 @@ mod tests {
         assert!(spec["paths"]["/templates/preview"].is_object());
         assert!(spec["paths"]["/print/jobs"].is_object());
         assert!(spec["components"]["schemas"]["LabelTemplate"].is_object());
+        assert!(spec["components"]["schemas"]["PrintSubmitMode"]["enum"]
+            .as_array()
+            .expect("打印提交模式枚举应存在")
+            .contains(&json!("chromiumBitmap")));
         assert!(
             spec["components"]["schemas"]["ErrorResponse"]["properties"]["error"]["properties"]
                 ["code"]["enum"]

@@ -355,7 +355,38 @@ body {
   background: #f7f8fa;
 }
 
+.editor-html-preview-panel {
+  border: 1px solid #e5e6eb;
+  background: #f7f8fa;
+  padding: 12px;
+}
+
+.editor-html-preview-toolbar {
+  justify-content: space-between;
+}
+
+.editor-html-preview-body {
+  display: flex;
+  max-height: min(42vh, 360px);
+  overflow: auto;
+  justify-content: center;
+  background: #ffffff;
+}
+
 .editor-test-data-textarea textarea {
+  font-family:
+    "JetBrains Mono",
+    Consolas,
+    monospace;
+}
+
+.editor-template-json-modal.arco-modal,
+.editor-template-json-modal .arco-modal {
+  width: min(960px, calc(100vw - 48px));
+  max-width: calc(100vw - 48px);
+}
+
+.editor-json-textarea textarea {
   font-family:
     "JetBrains Mono",
     Consolas,

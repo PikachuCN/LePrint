@@ -20,6 +20,7 @@ import {
 import {
   IconArrowDown,
   IconArrowUp,
+  IconCode,
   IconCopy,
   IconDelete,
   IconEdit,
@@ -80,6 +81,15 @@ const placementOptions: Array<{ value: PrintPlacement; label: string }> = [
   { value: 'bottomCenter', label: '下中' },
   { value: 'bottomRight', label: '右下' },
 ];
+const fontFamilyOptions = [
+  { value: 'Microsoft YaHei', label: '微软雅黑' },
+  { value: 'SimSun', label: '宋体' },
+  { value: 'SimHei', label: '黑体' },
+  { value: 'KaiTi', label: '楷体' },
+  { value: 'FangSong', label: '仿宋' },
+  { value: 'Arial', label: 'Arial' },
+  { value: 'Consolas', label: 'Consolas' },
+];
 const fallbackTestData = [
   {
     assetCode: 'FA-2026-0001',
@@ -123,6 +133,7 @@ export function TemplateEditor() {
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [previewModalVisible, setPreviewModalVisible] = useState(false);
   const [testDataModalVisible, setTestDataModalVisible] = useState(false);
+  const [templateJsonModalVisible, setTemplateJsonModalVisible] = useState(false);
   const [savingLayout, setSavingLayout] = useState(false);
   const [printingTest, setPrintingTest] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -136,6 +147,8 @@ export function TemplateEditor() {
     height: 640,
   });
   const [testData, setTestData] = useState(formatTestData(fallbackTestData));
+  const [templateJsonDraft, setTemplateJsonDraft] = useState('');
+  const [templateJsonError, setTemplateJsonError] = useState('');
 
   const activeTemplate = templates.find((template) => template.id === activeTemplateId);
   const canvasWrapRef = useRef<HTMLDivElement | null>(null);
@@ -404,6 +417,44 @@ export function TemplateEditor() {
     }
   }
 
+  async function loadHtmlQuickPreview() {
+    if (!activeTemplate || activeTemplate.mode !== 'html') {
+      Message.warning('请先选择 HTML 模板');
+      return;
+    }
+
+    let data: Record<string, unknown>;
+    try {
+      data = parseTestDataItems(testData)[0];
+    } catch (error) {
+      Message.error(error instanceof Error ? error.message : '测试数据必须是合法 JSON 对象或对象数组');
+      return;
+    }
+
+    setLoadingPreview(true);
+    try {
+      const items = parseTestDataItems(testData);
+      const draftTemplate = {
+        ...activeTemplate,
+        testData: items,
+        updatedAt: new Date().toISOString(),
+      };
+      const response = await previewTemplate({
+        templateId: draftTemplate.id,
+        template: draftTemplate,
+        data,
+        options: {
+          debugGrid: false,
+        },
+      });
+      setPreviewUrl(response.dataUrl);
+    } catch (error) {
+      Message.error(error instanceof Error ? error.message : '生成快速预览失败');
+    } finally {
+      setLoadingPreview(false);
+    }
+  }
+
   async function printTestLabel() {
     if (!activeTemplate) {
       Message.warning('请先选择模板');
@@ -529,6 +580,61 @@ export function TemplateEditor() {
       ...(testDataItems ? { testData: testDataItems } : {}),
       updatedAt: new Date().toISOString(),
     } as LabelTemplate;
+  }
+
+  function openTemplateJsonEditor() {
+    if (!activeTemplate) {
+      Message.warning('请先选择模板');
+      return;
+    }
+    setTemplateJsonDraft(formatTemplateJson(buildTemplateDraftForSave(activeTemplate)));
+    setTemplateJsonError('');
+    setTemplateJsonModalVisible(true);
+  }
+
+  function updateTemplateJsonDraft(value: string) {
+    setTemplateJsonDraft(value);
+    if (templateJsonError) {
+      setTemplateJsonError('');
+    }
+  }
+
+  function formatTemplateJsonDraft() {
+    try {
+      const template = parseTemplateJsonDraft(templateJsonDraft);
+      setTemplateJsonDraft(formatTemplateJson(template));
+      setTemplateJsonError('');
+    } catch (error) {
+      setTemplateJsonError(error instanceof Error ? error.message : '标签 JSON 格式有误');
+    }
+  }
+
+  function applyTemplateJsonDraft() {
+    if (!activeTemplate) {
+      Message.warning('请先选择模板');
+      return;
+    }
+
+    try {
+      const nextTemplate = {
+        ...parseTemplateJsonDraft(templateJsonDraft),
+        updatedAt: new Date().toISOString(),
+      };
+      const previousTemplateId = activeTemplate.id;
+      setTemplates((current) =>
+        current.map((template) => (template.id === previousTemplateId ? nextTemplate : template)),
+      );
+      setActiveTemplateId(nextTemplate.id);
+      setSelectedComponentId(resolveSelectedComponentId(nextTemplate, selectedComponentId));
+      setTestData(formatTestData(resolveTemplateTestData(nextTemplate)));
+      setTemplateJsonDraft(formatTemplateJson(nextTemplate));
+      setTemplateJsonError('');
+      setTemplateJsonModalVisible(false);
+      setDirty(true);
+      Message.success('标签 JSON 已应用到画布');
+    } catch (error) {
+      setTemplateJsonError(error instanceof Error ? error.message : '标签 JSON 格式有误');
+    }
   }
 
   function updateComponent(componentId: string, updater: (component: Record<string, unknown>) => Record<string, unknown>) {
@@ -798,6 +904,15 @@ export function TemplateEditor() {
                 </Select.Option>
               ))}
             </Select>
+            {activeTemplate ? (
+              <FieldLabel label="模板名称">
+                <Input
+                  value={activeTemplate.name}
+                  placeholder="请输入模板名称"
+                  onChange={(value) => updateTemplateField('name', value)}
+                />
+              </FieldLabel>
+            ) : null}
             <Space wrap>
               <Button icon={<IconPlus />} disabled={isHtmlTemplate} onClick={() => addComponent('text')}>
                 文本
@@ -816,7 +931,7 @@ export function TemplateEditor() {
               AI 生成固定资产模板
             </Button>
             {isHtmlTemplate ? (
-              <Paragraph type="secondary">当前模板为 HTML 模式，左侧组件列表不参与渲染，请在属性面板中编辑 HTML 和 CSS。</Paragraph>
+              <Paragraph type="secondary">当前模板为 HTML 模式，左侧组件列表不参与渲染，请在中间编辑区编辑 HTML 和 CSS。</Paragraph>
             ) : (
               <>
                 <Paragraph type="secondary">拖动画布组件默认按 1mm 吸附，按住 Shift 按 5mm 吸附。</Paragraph>
@@ -889,6 +1004,9 @@ export function TemplateEditor() {
                 <Button icon={<IconEye />} loading={loadingPreview} onClick={loadPreview}>
                   预览
                 </Button>
+                <Button icon={<IconCode />} onClick={openTemplateJsonEditor}>
+                  编辑标签 JSON
+                </Button>
                 <Button icon={<IconEdit />} onClick={() => setTestDataModalVisible(true)}>
                   测试数据
                 </Button>
@@ -909,7 +1027,10 @@ export function TemplateEditor() {
               {activeTemplate && isHtmlTemplate ? (
                 <HtmlTemplateEditor
                   template={activeTemplate}
+                  previewUrl={previewUrl}
+                  loadingPreview={loadingPreview}
                   updateField={updateTemplateField}
+                  onPreview={loadHtmlQuickPreview}
                 />
               ) : activeTemplate && canvasMetrics ? (
                 <div className="editor-canvas-wrap" ref={canvasWrapRef}>
@@ -971,7 +1092,7 @@ export function TemplateEditor() {
           <Tabs defaultActiveTab="component">
             <Tabs.TabPane key="component" title="组件">
               {isHtmlTemplate ? (
-                <Empty description="HTML 模板没有结构化组件，请编辑 HTML 标签页" />
+                <Empty description="HTML 模板没有结构化组件，请在中间编辑区编辑 HTML 和 CSS" />
               ) : selectedComponent && activeTemplate ? (
                 <Space direction="vertical" className="page-stack">
                   <Descriptions
@@ -1022,13 +1143,6 @@ export function TemplateEditor() {
                 />
               ) : (
                 <Empty description="请选择模板" />
-              )}
-            </Tabs.TabPane>
-            <Tabs.TabPane key="html" title="HTML">
-              {activeTemplate?.mode === 'html' ? (
-                <HtmlTemplateFields template={activeTemplate} updateField={updateTemplateField} />
-              ) : (
-                <Empty description="当前模板不是 HTML 模式" />
               )}
             </Tabs.TabPane>
           </Tabs>
@@ -1087,6 +1201,33 @@ export function TemplateEditor() {
           autoSize={{ minRows: 14, maxRows: 24 }}
           onChange={updateTestDataDraft}
         />
+      </Modal>
+      <Modal
+        title="编辑标签 JSON"
+        visible={templateJsonModalVisible}
+        className="editor-template-json-modal"
+        okText="应用到画布"
+        cancelText="取消"
+        onOk={applyTemplateJsonDraft}
+        onCancel={() => setTemplateJsonModalVisible(false)}
+      >
+        <Paragraph type="secondary">直接编辑当前标签模板 JSON，应用后会刷新画布；需要点击保存才会写入本地模板库。</Paragraph>
+        <Space direction="vertical" className="page-stack">
+          <Space wrap>
+            <Button size="small" icon={<IconCode />} onClick={formatTemplateJsonDraft}>
+              格式化 JSON
+            </Button>
+            <Tag color={templateJsonError ? 'red' : 'blue'}>
+              {templateJsonError || '当前草稿未保存'}
+            </Tag>
+          </Space>
+          <Input.TextArea
+            value={templateJsonDraft}
+            className="editor-json-textarea"
+            autoSize={{ minRows: 18, maxRows: 30 }}
+            onChange={updateTemplateJsonDraft}
+          />
+        </Space>
       </Modal>
     </Grid.Row>
   );
@@ -1232,6 +1373,15 @@ function TextFields({ component, updateField }: ComponentSpecificFieldsProps) {
         <Input value={textInput(component.binding)} placeholder="assetCode" onChange={(value) => updateField('binding', value)} />
       </FieldLabel>
       <Paragraph type="secondary">固定文本支持变量和行内标记，例如：使用人:++{'{{assetName}}'}++。如果填写绑定字段，将优先使用绑定字段的纯文本值。</Paragraph>
+      <FieldLabel label="字体">
+        <Select value={stringOr(style.fontFamily, 'Microsoft YaHei')} onChange={(value) => updateField('style.fontFamily', value)}>
+          {fontFamilyOptions.map((option) => (
+            <Select.Option key={option.value} value={option.value}>
+              {option.label}
+            </Select.Option>
+          ))}
+        </Select>
+      </FieldLabel>
       <Grid.Row gutter={[8, 8]}>
         <Grid.Col span={12}>
           <FieldLabel label="字号 pt">
@@ -1609,10 +1759,19 @@ function TemplateFields({
 
 interface HtmlTemplateEditorProps {
   template: LabelTemplate;
+  previewUrl: string;
+  loadingPreview: boolean;
   updateField: (path: string, value: unknown) => void;
+  onPreview: () => void;
 }
 
-function HtmlTemplateEditor({ template, updateField }: HtmlTemplateEditorProps) {
+function HtmlTemplateEditor({
+  template,
+  previewUrl,
+  loadingPreview,
+  updateField,
+  onPreview,
+}: HtmlTemplateEditorProps) {
   return (
     <Space direction="vertical" className="page-stack">
       <Paragraph type="secondary">
@@ -1640,27 +1799,25 @@ function HtmlTemplateEditor({ template, updateField }: HtmlTemplateEditorProps) 
           </FieldLabel>
         </Grid.Col>
       </Grid.Row>
-    </Space>
-  );
-}
-
-function HtmlTemplateFields({ template, updateField }: HtmlTemplateEditorProps) {
-  return (
-    <Space direction="vertical" className="page-stack">
-      <FieldLabel label="HTML 内容">
-        <Input.TextArea
-          value={template.html?.content ?? ''}
-          autoSize={{ minRows: 8, maxRows: 16 }}
-          onChange={(value) => updateField('html.content', value)}
-        />
-      </FieldLabel>
-      <FieldLabel label="CSS 样式">
-        <Input.TextArea
-          value={template.html?.css ?? ''}
-          autoSize={{ minRows: 8, maxRows: 16 }}
-          onChange={(value) => updateField('html.css', value)}
-        />
-      </FieldLabel>
+      <div className="editor-html-preview-panel">
+        <Space direction="vertical" size={10} className="page-stack">
+          <Space wrap className="editor-html-preview-toolbar">
+            <Text className="editor-field-label">模板快速预览</Text>
+            <Button size="small" icon={<IconRefresh />} loading={loadingPreview} onClick={onPreview}>
+              刷新快速预览
+            </Button>
+          </Space>
+          <Spin loading={loadingPreview}>
+            {previewUrl ? (
+              <div className="editor-html-preview-body">
+                <img className="editor-preview-image" src={previewUrl} alt="HTML 模板快速预览" />
+              </div>
+            ) : (
+              <Empty description="点击刷新快速预览" />
+            )}
+          </Spin>
+        </Space>
+      </div>
     </Space>
   );
 }
@@ -1672,10 +1829,10 @@ interface FieldLabelProps {
 
 function FieldLabel({ label, children }: FieldLabelProps) {
   return (
-    <label className="editor-field-group">
+    <div className="editor-field-group">
       <Text className="editor-field-label">{label}</Text>
       {children}
-    </label>
+    </div>
   );
 }
 
@@ -1764,7 +1921,7 @@ function componentStyle(component: EditorComponent, mmToPx: number): CSSProperti
     background: componentBackground(component),
     color: componentTextColor(component),
     borderWidth: numberOr(border.widthPx, component.type === 'rect' ? 1 : 0),
-    borderStyle: stringOr(border.style, component.type === 'rect' ? 'solid' : 'dashed'),
+    borderStyle: borderStyleValue(stringOr(border.style, component.type === 'rect' ? 'solid' : 'dashed')),
     borderColor: stringOr(border.color, component.id ? '#86909c' : defaultColor),
   };
 }
@@ -1805,6 +1962,7 @@ function renderCanvasComponent(
       style={{
         justifyContent: flexAlign(stringOr(style.align, 'left')),
         alignItems: flexVerticalAlign(stringOr(style.verticalAlign, 'top')),
+        fontFamily: stringOr(style.fontFamily, 'Microsoft YaHei'),
         fontSize: ptToCssPx(numberOr(style.fontSizePt, 9), mmToPx),
         fontWeight: booleanValue(style.bold) ? 700 : 400,
         fontStyle: booleanValue(style.italic) ? 'italic' : 'normal',
@@ -2055,6 +2213,7 @@ function createComponent(type: ComponentType, template: LabelTemplate): Record<s
       binding: '',
       style: {
         fontSizePt: 9,
+        fontFamily: 'Microsoft YaHei',
         autoFit: true,
         bold: false,
         italic: false,
@@ -2245,6 +2404,81 @@ function cloneRecord(value: Record<string, unknown>) {
   return JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
 }
 
+function formatTemplateJson(template: LabelTemplate) {
+  return JSON.stringify(template, null, 2);
+}
+
+function parseTemplateJsonDraft(value: string): LabelTemplate {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch (error) {
+    throw new Error(error instanceof SyntaxError ? `JSON 语法错误：${error.message}` : '标签 JSON 解析失败');
+  }
+
+  if (!isPlainRecord(parsed)) {
+    throw new Error('标签 JSON 必须是对象');
+  }
+
+  const template = parsed as Partial<LabelTemplate> & Record<string, unknown>;
+  if (!isNonEmptyString(template.id)) {
+    throw new Error('标签 JSON 缺少 id');
+  }
+  if (!isNonEmptyString(template.name)) {
+    throw new Error('标签 JSON 缺少 name');
+  }
+  if (template.mode !== 'structured' && template.mode !== 'html') {
+    throw new Error('标签 JSON 的 mode 必须是 structured 或 html');
+  }
+  if (!isPlainRecord(template.size)) {
+    throw new Error('标签 JSON 缺少 size');
+  }
+  const size = template.size as Record<string, unknown>;
+  if (!isPositiveNumber(size.widthMm) || !isPositiveNumber(size.heightMm)) {
+    throw new Error('标签 JSON 的 size.widthMm 和 size.heightMm 必须大于 0');
+  }
+  if (size.dpi !== 203 && size.dpi !== 300 && size.dpi !== 600) {
+    throw new Error('标签 JSON 的 size.dpi 只能是 203、300 或 600');
+  }
+  if (!isPlainRecord(template.layout)) {
+    throw new Error('标签 JSON 缺少 layout');
+  }
+  if (!Array.isArray(template.params)) {
+    throw new Error('标签 JSON 的 params 必须是数组');
+  }
+  if (!Array.isArray(template.components)) {
+    throw new Error('标签 JSON 的 components 必须是数组');
+  }
+  if (!template.components.every(isPlainRecord)) {
+    throw new Error('标签 JSON 的 components 每一项都必须是对象');
+  }
+  if (template.mode === 'html' && template.html !== undefined && !isPlainRecord(template.html)) {
+    throw new Error('HTML 模板的 html 字段必须是对象');
+  }
+  if (template.testData !== undefined) {
+    if (!Array.isArray(template.testData) || !template.testData.every(isPlainRecord)) {
+      throw new Error('标签 JSON 的 testData 必须是对象数组');
+    }
+  }
+
+  return {
+    ...template,
+    layout: template.layout,
+    params: template.params,
+    components: template.components,
+    createdAt: isNonEmptyString(template.createdAt) ? template.createdAt : new Date().toISOString(),
+    updatedAt: isNonEmptyString(template.updatedAt) ? template.updatedAt : new Date().toISOString(),
+  } as LabelTemplate;
+}
+
+function resolveSelectedComponentId(template: LabelTemplate, currentId: string) {
+  if (template.mode === 'html') {
+    return '';
+  }
+  const ids = template.components.map((component) => String(component.id ?? ''));
+  return ids.includes(currentId) ? currentId : ids[0] ?? '';
+}
+
 function recordOr(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? { ...(value as Record<string, unknown>) }
@@ -2304,6 +2538,13 @@ function stringValue(value: unknown) {
 
 function stringOr(value: unknown, fallback: string) {
   return typeof value === 'string' && value ? value : fallback;
+}
+
+function borderStyleValue(value: string): CSSProperties['borderStyle'] {
+  if (value === 'dashed' || value === 'dotted' || value === 'none') {
+    return value;
+  }
+  return 'solid';
 }
 
 function formatMm(value: number) {
@@ -2371,6 +2612,14 @@ function firstTestDataOrEmpty(value: string): Record<string, unknown> {
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function isPositiveNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
 }
 
 function isHexColor(value: string) {

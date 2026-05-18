@@ -18,6 +18,7 @@ import {
   IconCopy,
   IconDelete,
   IconDownload,
+  IconEdit,
   IconPlus,
   IconRefresh,
   IconUpload,
@@ -31,6 +32,7 @@ import {
   exportTemplates,
   getTemplates,
   importTemplates,
+  saveTemplate,
 } from '../api/client';
 import type { LabelTemplate } from '../api/types';
 
@@ -45,16 +47,23 @@ interface TemplateFormValue {
   dpi: 203 | 300 | 600;
 }
 
+interface RenameFormValue {
+  name: string;
+}
+
 export function TemplateList() {
   const [items, setItems] = useState<LabelTemplate[]>([]);
   const [loading, setLoading] = useState(false);
   const [importing, setImporting] = useState(false);
   const [exportingId, setExportingId] = useState('');
   const [saving, setSaving] = useState(false);
+  const [renaming, setRenaming] = useState(false);
   const [deletingId, setDeletingId] = useState('');
   const [createVisible, setCreateVisible] = useState(false);
+  const [renamingTemplate, setRenamingTemplate] = useState<LabelTemplate | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [form] = Form.useForm<TemplateFormValue>();
+  const [renameForm] = Form.useForm<RenameFormValue>();
 
   async function loadTemplates() {
     setLoading(true);
@@ -157,6 +166,31 @@ export function TemplateList() {
     }
   }
 
+  async function handleRenameTemplate() {
+    if (!renamingTemplate) {
+      return;
+    }
+
+    try {
+      const value = await renameForm.validate();
+      setRenaming(true);
+      await saveTemplate({
+        ...cloneTemplate(renamingTemplate),
+        name: value.name.trim(),
+        updatedAt: new Date().toISOString(),
+      });
+      Message.success('模板名称已更新');
+      setRenamingTemplate(null);
+      await loadTemplates();
+    } catch (error) {
+      if (error instanceof Error) {
+        Message.error(error.message);
+      }
+    } finally {
+      setRenaming(false);
+    }
+  }
+
   async function handleDeleteTemplate(templateId: string) {
     setDeletingId(templateId);
     try {
@@ -180,6 +214,11 @@ export function TemplateList() {
       dpi: 203,
     });
     setCreateVisible(true);
+  }
+
+  function openRenameModal(template: LabelTemplate) {
+    setRenamingTemplate(template);
+    renameForm.setFieldsValue({ name: template.name });
   }
 
   useEffect(() => {
@@ -252,9 +291,17 @@ export function TemplateList() {
           { title: '更新时间', dataIndex: 'updatedAt' },
           {
             title: '操作',
-            width: 260,
+            width: 340,
             render: (_, record) => (
               <Space wrap>
+                <Button
+                  size="mini"
+                  icon={<IconEdit />}
+                  loading={renaming}
+                  onClick={() => openRenameModal(record)}
+                >
+                  改名
+                </Button>
                 <Button
                   size="mini"
                   icon={<IconDownload />}
@@ -350,6 +397,32 @@ export function TemplateList() {
               </Form.Item>
             </Grid.Col>
           </Grid.Row>
+        </Form>
+      </Modal>
+      <Modal
+        title="编辑模板名称"
+        visible={Boolean(renamingTemplate)}
+        confirmLoading={renaming}
+        onCancel={() => setRenamingTemplate(null)}
+        onOk={() => void handleRenameTemplate()}
+      >
+        <Form form={renameForm} layout="vertical">
+          <Form.Item
+            field="name"
+            label="模板名称"
+            rules={[
+              { required: true, message: '请输入模板名称' },
+              {
+                validator: (value, callback) => {
+                  if (!String(value ?? '').trim()) {
+                    callback('模板名称不能为空');
+                  }
+                },
+              },
+            ]}
+          >
+            <Input placeholder="固定资产标签 50x30" />
+          </Form.Item>
         </Form>
       </Modal>
     </Space>

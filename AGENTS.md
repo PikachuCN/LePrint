@@ -1,10 +1,10 @@
-# LabelPrintServer 开发规范
+# LePrint 开发规范
 
 ## 1. 项目目标
 
-本项目是 Windows 优先的本地 Web 标签打印服务器，用于固定资产标签、快递单、HTML 动态标签、批量打印、模板编辑、打印调试、打印历史和第三方系统接入。核心链路必须是：
+LePrint 是功能强大的 Web 打印组件，也是 Windows 优先的本地 Web 标签打印服务器，用于固定资产标签、快递单、HTML 动态标签、批量打印、模板编辑、打印调试、打印历史和第三方系统接入。核心链路必须是：
 
-`Template/Data → HTML → WebView2 隐藏渲染 → Bitmap 位图 → 旋转/镜像/缩放/偏移 → Windows GDI 打印`
+`Template/Data → HTML → WebView2 隐藏渲染 → Bitmap 位图 → 旋转/镜像/缩放/偏移 → Windows GDI / Chromium 打印`
 
 最终主交付物必须是便携式单文件 Windows 可执行程序：`dist/label-print-server.exe`。
 
@@ -30,7 +30,7 @@
 1. 前端必须使用 React、TypeScript、Vite、Arco Design React。
 2. 桌面客户端必须使用 Tauri v2、Rust、WebView2、系统托盘、单实例。
 3. 本地服务必须使用 Rust、Axum、Tokio、WebSocket、SQLite、Serde、tracing。
-4. 打印链路必须使用 WebView2 渲染 HTML，位图处理后通过 Windows GDI / Winspool API 打印。
+4. 打印链路必须使用 WebView2 渲染 HTML，位图处理后通过 Windows GDI / Winspool API 或 WebView2/Chromium 打印系统打印。
 5. 禁止引入 Electron。
 
 ## 5. 目录规范
@@ -95,17 +95,17 @@
 
 ## 11. 打印规范
 
-1. 禁止把最终打印实现为浏览器 `print()`。
-2. 最终打印必须通过 Windows GDI / Winspool。
+1. 禁止把前端页面直接 `window.print()` 作为唯一最终打印实现；后端可以受控调用 WebView2/Chromium 打印 API。
+2. 最终打印必须通过 Windows GDI / Winspool 或 WebView2/Chromium 打印系统。
 3. 必须支持指定打印机、纸张、DPI、副本、批量任务、任务状态和取消。
 4. 打印进度至少包含 `queued`、`rendering`、`spooling`、`printing`、`completed`、`failed`、`cancelled`。
 5. 修改打印链路后必须同步更新 `docs/print-pipeline.md`。
-6. 当前已验证可用的核心打印路径不得随意重写：模板按自身尺寸渲染为最终 PNG，BitmapOps 完成旋转、镜像、缩放、偏移和贴纸张画布，然后由 Windows GDI 输出。
+6. 当前已验证可用的核心 GDI 打印路径不得随意重写：模板按自身尺寸渲染为最终 PNG，BitmapOps 完成旋转、镜像、缩放、偏移和贴纸张画布，然后由 Windows GDI 输出。
 7. `rotation` 表示标签内容旋转，`options.paper` 表示旋转和校准后的最终纸张尺寸；例如 `40 x 80mm` 标签旋转 `90°` 后推荐纸张是 `80 x 40mm`。
 8. GDI 打印必须按打印机 `LOGPIXELSX / LOGPIXELSY` 把毫米纸张换算成设备像素，禁止直接把模板位图像素当成打印机设备像素。
 9. 当前正常打印依赖 `OpenPrinterW / DocumentPropertiesW / DEVMODE / CreateDCW / StartDocW / StartPage / StretchDIBits / EndPage / EndDoc` 这条路径；如果要改 `src-tauri/src/print/windows_gdi.rs`，必须先确认不会破坏已修复的白纸、纯黑、自定义纸张、旋转和第二次打印问题。
 10. 打印任务必须在绘制失败时中止 GDI 文档，不能继续 `EndDoc` 伪装成功，避免打印机队列留下错误状态并影响第二次打印。
-11. 调试校准页导出的最终 PNG 和真正送入打印机的最终位图必须保持同源；排查打印问题时优先对比 `%TEMP%/LabelPrintServer/` 中保存的打印前 PNG、GDI 自检页和真实打印结果。
+11. 调试校准页导出的最终 PNG 和真正送入打印机的最终位图必须保持同源；排查打印问题时优先对比软件目录 `Data/temp/` 中保存的打印前 PNG、GDI 自检页和真实打印结果。
 12. 模板 `printSettings` 不只保存打印机、纸张和 DPI，也保存默认校准参数：`scaleX`、`scaleY`、`placement`、`offsetXmm`、`offsetYmm`。模板编辑器预览、测试打印、调试校准、批量打印和第三方只传 `templateId` 的打印请求都必须默认套用这些参数；只有请求显式传入对应 `options` 时才覆盖模板默认值。
 13. 后续修改打印核心前至少执行 `cargo test --manifest-path src-tauri/Cargo.toml`、`powershell -ExecutionPolicy Bypass -File scripts\build-portable.ps1`，并手动验证“生成预览、导出最终 PNG、GDI 自检页、打印校准页、旋转 90° 标签打印”。
 
@@ -116,7 +116,9 @@
 3. 不允许把 NSIS/MSI 安装包作为最终主交付物。
 4. 不允许把运行所需前端静态文件散落在 exe 旁边。
 5. 不依赖 sidecar 可执行文件作为主功能的一部分。
-6. 修改构建方式后必须同步更新 `docs/portable-exe.md`。
+6. Releases 构建必须隐藏命令行窗口；调试模式才允许显示命令行窗口，便于查看开发日志。
+7. 运行期配置、SQLite 数据库、日志、临时图片、证书等必须放在软件目录下的 `Data/` 目录，便于整体复制携带。
+8. 修改构建方式后必须同步更新 `docs/portable-exe.md`。
 
 ## 13. WebView2 运行时检测规范
 
@@ -170,11 +172,10 @@
 ## 19. 禁止事项
 
 1. 禁止引入 Electron。
-2. 禁止复制 Hiprint 或 electron-hiprint 代码。
-3. 禁止用浏览器 `print()` 作为最终打印实现。
-4. 禁止默认监听公网或局域网地址。
-5. 禁止把密钥、证书私钥或完整敏感业务数据写入日志。
-6. 禁止把 NSIS/MSI 当作主交付物。
+2. 禁止把前端页面直接 `window.print()` 作为唯一最终打印实现。
+3. 禁止默认监听公网或局域网地址。
+4. 禁止把密钥、证书私钥或完整敏感业务数据写入日志。
+5. 禁止把 NSIS/MSI 当作主交付物。
 
 ## 20. 当前开发优先级
 

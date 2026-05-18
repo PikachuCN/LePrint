@@ -98,7 +98,7 @@ await client.print({
 如果无法连接 `http://127.0.0.1:17888/api/v1/health`，请提示用户启动 `label-print-server.exe`。如果用户已注册 URL Scheme，可以提供：
 
 ```html
-<a href="labelprint://open">启动标签打印服务</a>
+<a href="labelprint://open">启动 LePrint</a>
 ```
 
 可以通过本地服务读取协议注册状态：

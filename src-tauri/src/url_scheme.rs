@@ -66,7 +66,7 @@ mod platform {
             .create_subkey(REGISTRY_PATH)
             .map_err(|error| format!("创建 URL Scheme 注册表项失败：{error}"))?;
         scheme_key
-            .set_value("", &"URL:LabelPrintServer Protocol")
+            .set_value("", &"URL:LePrint Protocol")
             .map_err(|error| format!("写入 URL Scheme 名称失败：{error}"))?;
         scheme_key
             .set_value("URL Protocol", &"")

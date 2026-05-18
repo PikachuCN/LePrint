@@ -8,7 +8,7 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         Self {
-            app_name: "label-print-server",
+            app_name: "LePrint",
         }
     }
 }
