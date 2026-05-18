@@ -128,6 +128,14 @@ impl Database {
         list_print_history(&connection, page, page_size)
     }
 
+    pub fn print_history_overview(
+        &self,
+        day_prefix: &str,
+    ) -> Result<PrintHistoryOverview, DbError> {
+        let connection = open_configured(&self.path)?;
+        print_history_overview(&connection, day_prefix)
+    }
+
     pub fn delete_print_history(&self, history_id: i64) -> Result<bool, DbError> {
         let connection = open_configured(&self.path)?;
         delete_print_history(&connection, history_id)
@@ -182,6 +190,17 @@ pub struct PrintHistoryItem {
     pub status: PrintJobStatus,
     pub summary_json: String,
     pub created_at: String,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrintHistoryOverview {
+    pub today_total: u32,
+    pub today_completed: u32,
+    pub today_failed: u32,
+    pub today_cancelled: u32,
+    pub success_rate: f64,
+    pub recent_failures: Vec<PrintHistoryItem>,
 }
 
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
@@ -438,6 +457,73 @@ fn list_print_history(
          FROM print_history ORDER BY id DESC LIMIT ?1 OFFSET ?2",
     )?;
     let rows = statement.query_map(params![page_size as i64, offset as i64], |row| {
+        let status: String = row.get(4)?;
+        Ok(PrintHistoryItem {
+            id: row.get(0)?,
+            job_id: row.get(1)?,
+            printer_name: row.get(2)?,
+            template_id: row.get(3)?,
+            status: parse_job_status(&status),
+            summary_json: row.get(5)?,
+            created_at: row.get(6)?,
+        })
+    })?;
+
+    let mut items = Vec::new();
+    for row in rows {
+        items.push(row?);
+    }
+    Ok(items)
+}
+
+fn print_history_overview(
+    connection: &Connection,
+    day_prefix: &str,
+) -> Result<PrintHistoryOverview, DbError> {
+    let mut overview = PrintHistoryOverview::default();
+    let like_pattern = format!("{day_prefix}%");
+    let mut statement = connection.prepare(
+        "SELECT status, COUNT(*)
+         FROM print_history
+         WHERE created_at LIKE ?1
+         GROUP BY status",
+    )?;
+    let rows = statement.query_map(params![like_pattern], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+    })?;
+
+    for row in rows {
+        let (status, count) = row?;
+        let count = count.max(0) as u32;
+        overview.today_total += count;
+        match parse_job_status(&status) {
+            PrintJobStatus::Completed => overview.today_completed += count,
+            PrintJobStatus::Failed => overview.today_failed += count,
+            PrintJobStatus::Cancelled => overview.today_cancelled += count,
+            _ => {}
+        }
+    }
+
+    if overview.today_total > 0 {
+        overview.success_rate =
+            f64::from(overview.today_completed) / f64::from(overview.today_total);
+    }
+    overview.recent_failures = recent_failed_history(connection, 5)?;
+    Ok(overview)
+}
+
+fn recent_failed_history(
+    connection: &Connection,
+    limit: u32,
+) -> Result<Vec<PrintHistoryItem>, DbError> {
+    let mut statement = connection.prepare(
+        "SELECT id, job_id, printer_name, template_id, status, summary_json, created_at
+         FROM print_history
+         WHERE status = 'failed'
+         ORDER BY id DESC
+         LIMIT ?1",
+    )?;
+    let rows = statement.query_map(params![limit as i64], |row| {
         let status: String = row.get(4)?;
         Ok(PrintHistoryItem {
             id: row.get(0)?,

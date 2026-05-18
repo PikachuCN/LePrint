@@ -10,6 +10,9 @@ pub struct PrinterInfo {
     pub driver_name: String,
     pub port_name: String,
     pub status: PrinterStatus,
+    pub status_flags: Vec<String>,
+    pub status_messages: Vec<String>,
+    pub queue_job_count: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -56,6 +59,35 @@ pub enum PrinterStatus {
     Printing,
     Offline,
     Error,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrinterQueueJob {
+    pub printer_name: String,
+    pub job_id: u32,
+    pub document_name: String,
+    pub status: PrinterQueueJobStatus,
+    pub status_flags: Vec<String>,
+    pub status_messages: Vec<String>,
+    pub status_text: Option<String>,
+    pub total_pages: u32,
+    pub pages_printed: u32,
+    pub leprint_job_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum PrinterQueueJobStatus {
+    Queued,
+    Spooling,
+    Printing,
+    Paused,
+    Blocked,
+    Error,
+    Completed,
+    Deleting,
     Unknown,
 }
 

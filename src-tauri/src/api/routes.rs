@@ -29,6 +29,7 @@ pub struct ApiState {
     pub temp_dir: PathBuf,
     pub job_queue: JobQueue,
     pub render_limiter: RenderLimiter,
+    pub started_at: String,
 }
 
 pub fn router(state: ApiState) -> Router {
@@ -36,6 +37,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/v1/openapi.json", get(openapi::spec))
         .route("/api/v1/health", get(health::health))
         .route("/api/v1/service/info", get(service::info))
+        .route("/api/v1/service/overview", get(service::overview))
         .route(
             "/api/v1/service/url-scheme",
             get(service::url_scheme_status),

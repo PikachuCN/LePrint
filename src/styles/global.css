@@ -83,6 +83,28 @@ body {
   margin-bottom: 16px;
 }
 
+.dashboard-toolbar {
+  justify-content: space-between;
+  width: 100%;
+}
+
+.dashboard-section {
+  margin-bottom: 16px;
+}
+
+.dashboard-failure-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #f2f3f5;
+}
+
+.dashboard-failure-item:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
 .page-card {
   margin-bottom: 16px;
   border-radius: 8px;

@@ -16,10 +16,22 @@ use windows_sys::Win32::{
         },
         Printing::{
             ClosePrinter, EnumJobsW, EnumPrintersW, GetDefaultPrinterW, OpenPrinterW, SetJobW,
-            JOB_CONTROL_DELETE, JOB_INFO_1W, PRINTER_ACCESS_USE, PRINTER_DEFAULTSW,
-            PRINTER_ENUM_CONNECTIONS, PRINTER_ENUM_LOCAL, PRINTER_HANDLE, PRINTER_INFO_2W,
-            PRINTER_STATUS_ERROR, PRINTER_STATUS_OFFLINE, PRINTER_STATUS_PAUSED,
-            PRINTER_STATUS_PRINTING,
+            JOB_CONTROL_DELETE, JOB_INFO_1W, JOB_STATUS_BLOCKED_DEVQ, JOB_STATUS_COMPLETE,
+            JOB_STATUS_DELETED, JOB_STATUS_DELETING, JOB_STATUS_ERROR, JOB_STATUS_OFFLINE,
+            JOB_STATUS_PAPEROUT, JOB_STATUS_PAUSED, JOB_STATUS_PRINTED, JOB_STATUS_PRINTING,
+            JOB_STATUS_RENDERING_LOCALLY, JOB_STATUS_RESTART, JOB_STATUS_RETAINED,
+            JOB_STATUS_SPOOLING, JOB_STATUS_USER_INTERVENTION, PRINTER_ACCESS_USE,
+            PRINTER_DEFAULTSW, PRINTER_ENUM_CONNECTIONS, PRINTER_ENUM_LOCAL, PRINTER_HANDLE,
+            PRINTER_INFO_2W, PRINTER_STATUS_BUSY, PRINTER_STATUS_DOOR_OPEN,
+            PRINTER_STATUS_DRIVER_UPDATE_NEEDED, PRINTER_STATUS_ERROR, PRINTER_STATUS_INITIALIZING,
+            PRINTER_STATUS_IO_ACTIVE, PRINTER_STATUS_MANUAL_FEED, PRINTER_STATUS_NOT_AVAILABLE,
+            PRINTER_STATUS_NO_TONER, PRINTER_STATUS_OFFLINE, PRINTER_STATUS_OUTPUT_BIN_FULL,
+            PRINTER_STATUS_OUT_OF_MEMORY, PRINTER_STATUS_PAGE_PUNT, PRINTER_STATUS_PAPER_JAM,
+            PRINTER_STATUS_PAPER_OUT, PRINTER_STATUS_PAPER_PROBLEM, PRINTER_STATUS_PAUSED,
+            PRINTER_STATUS_PENDING_DELETION, PRINTER_STATUS_POWER_SAVE, PRINTER_STATUS_PRINTING,
+            PRINTER_STATUS_PROCESSING, PRINTER_STATUS_SERVER_OFFLINE,
+            PRINTER_STATUS_SERVER_UNKNOWN, PRINTER_STATUS_TONER_LOW,
+            PRINTER_STATUS_USER_INTERVENTION, PRINTER_STATUS_WAITING, PRINTER_STATUS_WARMING_UP,
         },
     },
     Storage::Xps::{
@@ -29,10 +41,244 @@ use windows_sys::Win32::{
 
 use super::backend::{
     Dpi, PaperInfo, PrintBitmapBatchJob, PrintBitmapJob, PrintJobResult, PrintJobStatus,
-    PrintableArea, PrinterBackend, PrinterCapabilities, PrinterInfo, PrinterStatus,
+    PrintableArea, PrinterBackend, PrinterCapabilities, PrinterInfo, PrinterQueueJob,
+    PrinterQueueJobStatus, PrinterStatus,
 };
 
 const MAX_ENUM_JOBS: u32 = 1024;
+
+#[derive(Debug, Clone, Copy)]
+struct StatusDefinition {
+    bit: u32,
+    name: &'static str,
+    message: &'static str,
+}
+
+#[derive(Debug, Clone)]
+struct PrinterQueueJobSnapshot {
+    job_id: u32,
+    document_name: String,
+    status: u32,
+    status_text: Option<String>,
+    total_pages: u32,
+    pages_printed: u32,
+}
+
+const PRINTER_STATUS_DEFINITIONS: &[StatusDefinition] = &[
+    StatusDefinition {
+        bit: PRINTER_STATUS_OFFLINE,
+        name: "offline",
+        message: "打印机离线",
+    },
+    StatusDefinition {
+        bit: PRINTER_STATUS_ERROR,
+        name: "error",
+        message: "打印机错误",
+    },
+    StatusDefinition {
+        bit: PRINTER_STATUS_PAUSED,
+        name: "paused",
+        message: "打印队列已暂停",
+    },
+    StatusDefinition {
+        bit: PRINTER_STATUS_PAPER_OUT,
+        name: "paperOut",
+        message: "缺纸",
+    },
+    StatusDefinition {
+        bit: PRINTER_STATUS_PAPER_JAM,
+        name: "paperJam",
+        message: "卡纸",
+    },
+    StatusDefinition {
+        bit: PRINTER_STATUS_PAPER_PROBLEM,
+        name: "paperProblem",
+        message: "纸张异常",
+    },
+    StatusDefinition {
+        bit: PRINTER_STATUS_USER_INTERVENTION,
+        name: "userIntervention",
+        message: "需要用户处理",
+    },
+    StatusDefinition {
+        bit: PRINTER_STATUS_DOOR_OPEN,
+        name: "doorOpen",
+        message: "机盖打开",
+    },
+    StatusDefinition {
+        bit: PRINTER_STATUS_MANUAL_FEED,
+        name: "manualFeed",
+        message: "等待手动进纸",
+    },
+    StatusDefinition {
+        bit: PRINTER_STATUS_OUTPUT_BIN_FULL,
+        name: "outputBinFull",
+        message: "出纸仓已满",
+    },
+    StatusDefinition {
+        bit: PRINTER_STATUS_NO_TONER,
+        name: "noToner",
+        message: "耗材用尽",
+    },
+    StatusDefinition {
+        bit: PRINTER_STATUS_TONER_LOW,
+        name: "tonerLow",
+        message: "耗材不足",
+    },
+    StatusDefinition {
+        bit: PRINTER_STATUS_OUT_OF_MEMORY,
+        name: "outOfMemory",
+        message: "打印机内存不足",
+    },
+    StatusDefinition {
+        bit: PRINTER_STATUS_NOT_AVAILABLE,
+        name: "notAvailable",
+        message: "打印机不可用",
+    },
+    StatusDefinition {
+        bit: PRINTER_STATUS_SERVER_OFFLINE,
+        name: "serverOffline",
+        message: "打印服务器离线",
+    },
+    StatusDefinition {
+        bit: PRINTER_STATUS_SERVER_UNKNOWN,
+        name: "serverUnknown",
+        message: "打印服务器状态未知",
+    },
+    StatusDefinition {
+        bit: PRINTER_STATUS_DRIVER_UPDATE_NEEDED,
+        name: "driverUpdateNeeded",
+        message: "需要更新打印机驱动",
+    },
+    StatusDefinition {
+        bit: PRINTER_STATUS_PENDING_DELETION,
+        name: "pendingDeletion",
+        message: "打印机正在删除",
+    },
+    StatusDefinition {
+        bit: PRINTER_STATUS_PRINTING,
+        name: "printing",
+        message: "正在打印",
+    },
+    StatusDefinition {
+        bit: PRINTER_STATUS_PROCESSING,
+        name: "processing",
+        message: "正在处理",
+    },
+    StatusDefinition {
+        bit: PRINTER_STATUS_BUSY,
+        name: "busy",
+        message: "打印机忙碌",
+    },
+    StatusDefinition {
+        bit: PRINTER_STATUS_WAITING,
+        name: "waiting",
+        message: "正在等待",
+    },
+    StatusDefinition {
+        bit: PRINTER_STATUS_INITIALIZING,
+        name: "initializing",
+        message: "正在初始化",
+    },
+    StatusDefinition {
+        bit: PRINTER_STATUS_WARMING_UP,
+        name: "warmingUp",
+        message: "正在预热",
+    },
+    StatusDefinition {
+        bit: PRINTER_STATUS_IO_ACTIVE,
+        name: "ioActive",
+        message: "正在传输数据",
+    },
+    StatusDefinition {
+        bit: PRINTER_STATUS_PAGE_PUNT,
+        name: "pagePunt",
+        message: "页面无法打印",
+    },
+    StatusDefinition {
+        bit: PRINTER_STATUS_POWER_SAVE,
+        name: "powerSave",
+        message: "节能状态",
+    },
+];
+
+const JOB_STATUS_DEFINITIONS: &[StatusDefinition] = &[
+    StatusDefinition {
+        bit: JOB_STATUS_ERROR,
+        name: "error",
+        message: "作业错误",
+    },
+    StatusDefinition {
+        bit: JOB_STATUS_OFFLINE,
+        name: "offline",
+        message: "打印机离线",
+    },
+    StatusDefinition {
+        bit: JOB_STATUS_PAPEROUT,
+        name: "paperOut",
+        message: "缺纸",
+    },
+    StatusDefinition {
+        bit: JOB_STATUS_USER_INTERVENTION,
+        name: "userIntervention",
+        message: "需要用户处理",
+    },
+    StatusDefinition {
+        bit: JOB_STATUS_BLOCKED_DEVQ,
+        name: "blocked",
+        message: "设备队列阻塞",
+    },
+    StatusDefinition {
+        bit: JOB_STATUS_PAUSED,
+        name: "paused",
+        message: "作业已暂停",
+    },
+    StatusDefinition {
+        bit: JOB_STATUS_SPOOLING,
+        name: "spooling",
+        message: "正在写入队列",
+    },
+    StatusDefinition {
+        bit: JOB_STATUS_PRINTING,
+        name: "printing",
+        message: "正在打印",
+    },
+    StatusDefinition {
+        bit: JOB_STATUS_RENDERING_LOCALLY,
+        name: "renderingLocally",
+        message: "正在本机渲染",
+    },
+    StatusDefinition {
+        bit: JOB_STATUS_RESTART,
+        name: "restart",
+        message: "作业正在重启",
+    },
+    StatusDefinition {
+        bit: JOB_STATUS_DELETING,
+        name: "deleting",
+        message: "作业正在删除",
+    },
+    StatusDefinition {
+        bit: JOB_STATUS_DELETED,
+        name: "deleted",
+        message: "作业已删除",
+    },
+    StatusDefinition {
+        bit: JOB_STATUS_PRINTED,
+        name: "printed",
+        message: "作业已打印",
+    },
+    StatusDefinition {
+        bit: JOB_STATUS_COMPLETE,
+        name: "complete",
+        message: "作业已完成",
+    },
+    StatusDefinition {
+        bit: JOB_STATUS_RETAINED,
+        name: "retained",
+        message: "作业已保留",
+    },
+];
 
 pub struct WindowsPrinterBackend;
 
@@ -144,65 +390,69 @@ pub fn list_printers() -> Result<Vec<PrinterInfo>, String> {
                 driver_name: wide_ptr_to_string(printer.pDriverName),
                 port_name: wide_ptr_to_string(printer.pPortName),
                 status: map_status(printer.Status),
+                status_flags: printer_status_flags(printer.Status),
+                status_messages: printer_status_messages(printer.Status),
+                queue_job_count: printer.cJobs,
             }
         })
         .collect())
 }
 
+pub fn list_printer_queue_jobs(printer_name: &str) -> Result<Vec<PrinterQueueJob>, String> {
+    let printer_name_wide = to_wide(printer_name);
+    let mut printer = PrinterHandle::open(&printer_name_wide)?;
+    let jobs = enum_jobs(&mut printer, printer_name)?;
+
+    Ok(jobs
+        .iter()
+        .map(|job| PrinterQueueJob {
+            printer_name: printer_name.to_string(),
+            job_id: job.job_id,
+            document_name: job.document_name.clone(),
+            status: map_job_status(job.status),
+            status_flags: job_status_flags(job.status),
+            status_messages: job_status_messages(job.status, job.status_text.as_deref()),
+            status_text: job.status_text.clone(),
+            total_pages: job.total_pages,
+            pages_printed: job.pages_printed,
+            leprint_job_id: extract_leprint_job_id(&job.document_name),
+        })
+        .collect())
+}
+
+pub fn list_all_printer_queue_jobs() -> Result<Vec<PrinterQueueJob>, String> {
+    let printers = list_printers()?;
+    let mut jobs = Vec::new();
+    for printer in printers {
+        match list_printer_queue_jobs(&printer.name) {
+            Ok(mut printer_jobs) => jobs.append(&mut printer_jobs),
+            Err(error) => {
+                tracing::warn!(printer_name = %printer.name, %error, "读取打印机队列失败。");
+            }
+        }
+    }
+
+    Ok(jobs)
+}
+
 pub fn clear_printer_queue(printer_name: &str) -> Result<u32, String> {
     let printer_name_wide = to_wide(printer_name);
     let mut printer = PrinterHandle::open(&printer_name_wide)?;
-    let mut needed = 0_u32;
-    let mut returned = 0_u32;
-
-    unsafe {
-        EnumJobsW(
-            printer.raw(),
-            0,
-            MAX_ENUM_JOBS,
-            1,
-            ptr::null_mut(),
-            0,
-            &mut needed,
-            &mut returned,
-        );
-    }
-
-    if needed == 0 {
-        return Ok(0);
-    }
-
-    let mut buffer = vec![0_u8; needed as usize];
-    let ok = unsafe {
-        EnumJobsW(
-            printer.raw(),
-            0,
-            MAX_ENUM_JOBS,
-            1,
-            buffer.as_mut_ptr(),
-            needed,
-            &mut needed,
-            &mut returned,
-        )
-    };
-    if ok == 0 {
-        return Err(format!("读取打印机“{printer_name}”队列失败"));
-    }
-
-    let job_size = mem::size_of::<JOB_INFO_1W>();
-    if buffer.len() < returned as usize * job_size {
-        return Err("Windows 返回的打印队列数据长度异常".to_string());
-    }
-
-    let jobs = unsafe {
-        std::slice::from_raw_parts(buffer.as_ptr().cast::<JOB_INFO_1W>(), returned as usize)
-    };
+    let jobs = enum_jobs(&mut printer, printer_name)?;
     let mut deleted = 0_u32;
     let mut failures = Vec::new();
-    for job in jobs {
-        let ok = unsafe { SetJobW(printer.raw(), job.JobId, 0, ptr::null(), JOB_CONTROL_DELETE) };
+    for job in &jobs {
+        let ok = unsafe {
+            SetJobW(
+                printer.raw(),
+                job.job_id,
+                0,
+                ptr::null(),
+                JOB_CONTROL_DELETE,
+            )
+        };
         if ok == 0 {
-            failures.push((job.JobId, unsafe { GetLastError() }));
+            failures.push((job.job_id, unsafe { GetLastError() }));
         } else {
             deleted += 1;
         }
@@ -321,6 +571,11 @@ fn wide_ptr_to_string(ptr: *const u16) -> String {
     }
 }
 
+fn optional_wide_ptr_to_string(ptr: *const u16) -> Option<String> {
+    let value = wide_ptr_to_string(ptr);
+    (!value.trim().is_empty()).then_some(value)
+}
+
 fn wide_slice_to_string(slice: &[u16]) -> String {
     let end = slice
         .iter()
@@ -329,6 +584,68 @@ fn wide_slice_to_string(slice: &[u16]) -> String {
     OsString::from_wide(&slice[..end])
         .to_string_lossy()
         .to_string()
+}
+
+fn enum_jobs(
+    printer: &mut PrinterHandle,
+    printer_name: &str,
+) -> Result<Vec<PrinterQueueJobSnapshot>, String> {
+    let mut needed = 0_u32;
+    let mut returned = 0_u32;
+
+    unsafe {
+        EnumJobsW(
+            printer.raw(),
+            0,
+            MAX_ENUM_JOBS,
+            1,
+            ptr::null_mut(),
+            0,
+            &mut needed,
+            &mut returned,
+        );
+    }
+
+    if needed == 0 {
+        return Ok(Vec::new());
+    }
+
+    let mut buffer = vec![0_u8; needed as usize];
+    let ok = unsafe {
+        EnumJobsW(
+            printer.raw(),
+            0,
+            MAX_ENUM_JOBS,
+            1,
+            buffer.as_mut_ptr(),
+            needed,
+            &mut needed,
+            &mut returned,
+        )
+    };
+    if ok == 0 {
+        return Err(format!("读取打印机“{printer_name}”队列失败"));
+    }
+
+    let job_size = mem::size_of::<JOB_INFO_1W>();
+    if buffer.len() < returned as usize * job_size {
+        return Err("Windows 返回的打印队列数据长度异常".to_string());
+    }
+
+    let jobs = unsafe {
+        std::slice::from_raw_parts(buffer.as_ptr().cast::<JOB_INFO_1W>(), returned as usize)
+    };
+    Ok(jobs
+        .iter()
+        .map(|job| PrinterQueueJobSnapshot {
+            job_id: job.JobId,
+            document_name: wide_ptr_to_string(job.pDocument),
+            status: job.Status,
+            status_text: optional_wide_ptr_to_string(job.pStatus),
+            total_pages: job.TotalPages,
+            pages_printed: job.PagesPrinted,
+        })
+        .collect())
 }
 
 fn map_status(status: u32) -> PrinterStatus {
@@ -349,6 +666,110 @@ fn map_status(status: u32) -> PrinterStatus {
     }
 
     PrinterStatus::Unknown
+}
+
+fn printer_status_flags(status: u32) -> Vec<String> {
+    status_flag_names(status, PRINTER_STATUS_DEFINITIONS)
+}
+
+fn printer_status_messages(status: u32) -> Vec<String> {
+    let mut messages = status_messages(status, PRINTER_STATUS_DEFINITIONS);
+    if messages.is_empty() && status != 0 {
+        messages.push("Windows 未返回详细原因".to_string());
+    }
+    messages
+}
+
+fn map_job_status(status: u32) -> PrinterQueueJobStatus {
+    if has_any_status(
+        status,
+        &[
+            JOB_STATUS_ERROR,
+            JOB_STATUS_OFFLINE,
+            JOB_STATUS_PAPEROUT,
+            JOB_STATUS_USER_INTERVENTION,
+        ],
+    ) {
+        return PrinterQueueJobStatus::Error;
+    }
+    if status & JOB_STATUS_BLOCKED_DEVQ != 0 {
+        return PrinterQueueJobStatus::Blocked;
+    }
+    if status & JOB_STATUS_PAUSED != 0 {
+        return PrinterQueueJobStatus::Paused;
+    }
+    if has_any_status(status, &[JOB_STATUS_DELETING, JOB_STATUS_DELETED]) {
+        return PrinterQueueJobStatus::Deleting;
+    }
+    if status & JOB_STATUS_PRINTING != 0 {
+        return PrinterQueueJobStatus::Printing;
+    }
+    if has_any_status(
+        status,
+        &[
+            JOB_STATUS_SPOOLING,
+            JOB_STATUS_RENDERING_LOCALLY,
+            JOB_STATUS_RESTART,
+        ],
+    ) {
+        return PrinterQueueJobStatus::Spooling;
+    }
+    if has_any_status(
+        status,
+        &[JOB_STATUS_PRINTED, JOB_STATUS_COMPLETE, JOB_STATUS_RETAINED],
+    ) {
+        return PrinterQueueJobStatus::Completed;
+    }
+    if status == 0 {
+        return PrinterQueueJobStatus::Queued;
+    }
+
+    PrinterQueueJobStatus::Unknown
+}
+
+fn job_status_flags(status: u32) -> Vec<String> {
+    status_flag_names(status, JOB_STATUS_DEFINITIONS)
+}
+
+fn job_status_messages(status: u32, status_text: Option<&str>) -> Vec<String> {
+    let mut messages = status_messages(status, JOB_STATUS_DEFINITIONS);
+    if let Some(status_text) = status_text {
+        let trimmed = status_text.trim();
+        if !trimmed.is_empty() && !messages.iter().any(|message| message == trimmed) {
+            messages.push(trimmed.to_string());
+        }
+    }
+    if messages.is_empty() && status != 0 {
+        messages.push("Windows 未返回详细原因".to_string());
+    }
+    messages
+}
+
+fn status_flag_names(status: u32, definitions: &[StatusDefinition]) -> Vec<String> {
+    definitions
+        .iter()
+        .filter(|definition| status & definition.bit != 0)
+        .map(|definition| definition.name.to_string())
+        .collect()
+}
+
+fn status_messages(status: u32, definitions: &[StatusDefinition]) -> Vec<String> {
+    definitions
+        .iter()
+        .filter(|definition| status & definition.bit != 0)
+        .map(|definition| definition.message.to_string())
+        .collect()
+}
+
+fn has_any_status(status: u32, bits: &[u32]) -> bool {
+    bits.iter().any(|bit| status & *bit != 0)
+}
+
+fn extract_leprint_job_id(document_name: &str) -> Option<String> {
+    document_name
+        .split_whitespace()
+        .find(|part| part.starts_with("job_"))
+        .map(ToString::to_string)
 }
 
 fn query_driver_papers(printer: &PrinterInfo) -> Result<Vec<PaperInfo>, String> {
@@ -600,6 +1021,31 @@ mod tests {
             map_status(PRINTER_STATUS_OFFLINE | PRINTER_STATUS_PRINTING),
             PrinterStatus::Offline
         );
+    }
+
+    #[test]
+    fn printer_status_messages_explain_paper_errors() {
+        let messages = printer_status_messages(PRINTER_STATUS_PAPER_OUT | PRINTER_STATUS_DOOR_OPEN);
+
+        assert!(messages.contains(&"缺纸".to_string()));
+        assert!(messages.contains(&"机盖打开".to_string()));
+    }
+
+    #[test]
+    fn job_error_status_has_priority() {
+        assert_eq!(
+            map_job_status(JOB_STATUS_PRINTING | JOB_STATUS_PAPEROUT),
+            PrinterQueueJobStatus::Error
+        );
+    }
+
+    #[test]
+    fn extracts_leprint_job_id_from_document_name() {
+        assert_eq!(
+            extract_leprint_job_id("LePrint job_1788888888888").as_deref(),
+            Some("job_1788888888888")
+        );
+        assert!(extract_leprint_job_id("Windows 测试页").is_none());
     }
 
     #[test]

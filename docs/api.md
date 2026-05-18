@@ -14,7 +14,7 @@ HTTPS、WSS、Token 鉴权和远程访问会在后续里程碑中实现。默认
 Authorization: Bearer <token>
 ```
 
-`/health`、`/service/info` 和 `/demo` 用于服务发现和接入说明，当前允许无 Token 访问。
+`/health`、`/service/info`、`/service/overview` 和 `/demo` 用于服务发现、总览诊断和接入说明，当前允许无 Token 访问。
 `/service/url-scheme` 系列接口用于本机设置页主动注册或注销 `labelprint://open`，只写入当前用户注册表。
 `/openapi.json` 返回随 exe 内置的 OpenAPI 3.1 接口描述，便于第三方系统或其他 AI 编程工具自动读取接口契约。
 
@@ -162,6 +162,109 @@ Host: 127.0.0.1:17888
 | `webview` | string | 桌面 WebView 类型 |
 | `platform` | string | 当前平台 |
 
+## GET /service/overview
+
+读取服务总览与打印机诊断信息，供桌面端“服务总览”页面和第三方运维面板使用。
+
+请求示例：
+
+```http
+GET /api/v1/service/overview HTTP/1.1
+Host: 127.0.0.1:17888
+```
+
+响应示例：
+
+```json
+{
+  "service": {
+    "version": "0.1.0",
+    "baseUrl": "http://127.0.0.1:17888/api/v1",
+    "host": "127.0.0.1",
+    "port": 17888,
+    "portable": true,
+    "singleExe": true,
+    "webview": "WebView2",
+    "platform": "windows",
+    "startedAt": "2026-05-19T01:00:00Z",
+    "serverTime": "2026-05-19T01:05:00Z"
+  },
+  "printers": {
+    "total": 2,
+    "ready": 1,
+    "warning": 1,
+    "offline": 0,
+    "defaultPrinter": "Xprinter XP-D35E",
+    "abnormal": [
+      {
+        "name": "Xprinter XP-D35E",
+        "isDefault": true,
+        "driverName": "Xprinter",
+        "portName": "USB001",
+        "status": "error",
+        "statusFlags": ["paperOut"],
+        "statusMessages": ["缺纸"],
+        "queueJobCount": 1
+      }
+    ]
+  },
+  "printerQueue": {
+    "totalJobs": 1,
+    "errorJobs": 1,
+    "pausedJobs": 0,
+    "printingJobs": 0,
+    "blockedJobs": 0,
+    "activeLeprintJobs": 1,
+    "jobs": [
+      {
+        "printerName": "Xprinter XP-D35E",
+        "jobId": 12,
+        "documentName": "LePrint job_1788888888888",
+        "status": "error",
+        "statusFlags": ["paperOut"],
+        "statusMessages": ["缺纸"],
+        "statusText": "Paper out",
+        "totalPages": 1,
+        "pagesPrinted": 0,
+        "leprintJobId": "job_1788888888888"
+      }
+    ],
+    "readError": null
+  },
+  "history": {
+    "todayTotal": 8,
+    "todayCompleted": 7,
+    "todayFailed": 1,
+    "todayCancelled": 0,
+    "successRate": 0.875,
+    "recentFailures": []
+  },
+  "templates": {
+    "total": 4,
+    "structured": 3,
+    "html": 1,
+    "withPrintSettings": 2
+  }
+}
+```
+
+字段说明：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `service` | object | 服务版本、地址、启动时间和运行能力 |
+| `printers` | object | 打印机数量、默认打印机和异常打印机列表 |
+| `printerQueue` | object | Windows 打印队列统计和需要关注的作业 |
+| `history` | object | 今日打印量、成功率和最近失败记录 |
+| `templates` | object | 模板数量和已保存默认打印设置的模板数量 |
+
+打印机错误读取说明：
+
+- `statusFlags` 来自 Windows `PRINTER_INFO_2.Status` 或 `JOB_INFO_1W.Status` 状态位，常见值包括 `offline`、`paused`、`paperOut`、`paperJam`、`paperProblem`、`doorOpen`、`userIntervention`、`blocked`、`error`。
+- `statusMessages` 是服务端转换后的中文说明，例如“离线”“缺纸”“卡纸”“需要用户处理”。
+- `statusText` 是 Windows 队列作业可能返回的驱动文本。不同标签机驱动返回能力不同，可能为空。
+- 如果 Windows 或驱动只返回粗略错误，服务会展示“Windows 未返回详细原因”，不会承诺读取驱动未上报的硬件私有错误。
+
 ## GET /service/url-scheme
 
 读取 `labelprint://open` 的当前注册状态。Windows 版读取 `HKCU\Software\Classes\labelprint`，不需要管理员权限。
@@ -284,11 +387,23 @@ Host: 127.0.0.1:17888
       "isDefault": true,
       "driverName": "Microsoft Print To PDF",
       "portName": "PORTPROMPT:",
-      "status": "ready"
+      "status": "ready",
+      "statusFlags": [],
+      "statusMessages": [],
+      "queueJobCount": 0
     }
   ]
 }
 ```
+
+字段说明：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `status` | string | 兼容旧版的粗粒度状态：`ready`、`paused`、`printing`、`offline`、`error`、`unknown` |
+| `statusFlags` | string[] | Windows 原始状态位转换后的英文标识 |
+| `statusMessages` | string[] | 适合 UI 展示的中文状态说明 |
+| `queueJobCount` | number | Windows 打印队列中当前作业数量 |
 
 ## GET /printers/{printerName}/capabilities
 

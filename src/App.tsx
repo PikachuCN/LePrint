@@ -1,12 +1,9 @@
 import {
   Badge,
   Card,
-  Grid,
   Layout,
   Menu,
   Space,
-  Statistic,
-  Table,
   Typography,
 } from '@arco-design/web-react';
 import {
@@ -162,65 +159,9 @@ function App() {
           <Badge status={serviceBadge.status} text={serviceBadge.text} />
         </Header>
         <Content className="app-content">
-          {activePage === 'dashboard' && (
-            <Grid.Row gutter={[16, 16]} className="dashboard-strip">
-              <Grid.Col xs={24} sm={12} lg={6}>
-                <Card>
-                  <Statistic title="HTTP 端口" value={17888} />
-                </Card>
-              </Grid.Col>
-              <Grid.Col xs={24} sm={12} lg={6}>
-                <Card>
-                  <Statistic title="便携模式" value="已启用" />
-                </Card>
-              </Grid.Col>
-              <Grid.Col xs={24} sm={12} lg={6}>
-                <Card>
-                  <Statistic title="内置模板" value={1} />
-                </Card>
-              </Grid.Col>
-              <Grid.Col xs={24} sm={12} lg={6}>
-                <Card>
-                  <Statistic title="当前阶段" value="M1" />
-                </Card>
-              </Grid.Col>
-            </Grid.Row>
-          )}
           <Card className="page-card" bordered={false}>
             {pageMap[activePage]}
           </Card>
-          {activePage === 'dashboard' && (
-            <Card className="page-card" bordered={false}>
-              <Table
-                pagination={false}
-                columns={[
-                  { title: '能力', dataIndex: 'name' },
-                  { title: '状态', dataIndex: 'status' },
-                  { title: '说明', dataIndex: 'description' },
-                ]}
-                data={[
-                  {
-                    key: 'health',
-                    name: '健康检查',
-                    status: '已创建',
-                    description: 'GET /api/v1/health 返回服务版本和时间。',
-                  },
-                  {
-                    key: 'portable',
-                    name: '便携构建',
-                    status: '脚本就绪',
-                    description: '后续通过 scripts/build-portable.ps1 输出单文件 exe。',
-                  },
-                  {
-                    key: 'printing',
-                    name: 'GDI 打印',
-                    status: '待实现',
-                    description: '后续里程碑接入 WebView2 位图捕获与 Windows GDI。',
-                  },
-                ]}
-              />
-            </Card>
-          )}
         </Content>
       </Layout>
     </Layout>

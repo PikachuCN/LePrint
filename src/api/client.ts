@@ -15,6 +15,7 @@ import type {
   PrinterCapabilities,
   PrinterListResponse,
   RenderExportResponse,
+  ServiceOverviewResponse,
   TemplateExportResponse,
   TemplateImportResponse,
   TemplateListResponse,
@@ -32,6 +33,14 @@ export async function getHealth(): Promise<HealthResponse> {
     throw new Error(`健康检查失败：${response.status}`);
   }
   return response.json() as Promise<HealthResponse>;
+}
+
+export async function getServiceOverview(): Promise<ServiceOverviewResponse> {
+  const response = await fetch(`${baseUrl}/service/overview`);
+  if (!response.ok) {
+    throw new Error(await responseErrorMessage(response, `读取服务总览失败：${response.status}`));
+  }
+  return response.json() as Promise<ServiceOverviewResponse>;
 }
 
 export async function getPrinters(): Promise<PrinterListResponse> {

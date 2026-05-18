@@ -18,6 +18,7 @@ mod webview2_runtime;
 use tracing::info;
 
 pub fn run() {
+    let started_at = chrono::Utc::now().to_rfc3339();
     let paths = portable::ensure_portable_paths().expect("创建便携模式目录失败");
     let _log_guard = logging::init(&paths.logs_dir);
     info!(app_data_dir = %paths.app_data_dir.display(), "便携模式目录已准备完成。");
@@ -49,6 +50,7 @@ pub fn run() {
                 temp_dir: paths.temp_dir.clone(),
                 job_queue: job_queue.clone(),
                 render_limiter: render_limiter.clone(),
+                started_at: started_at.clone(),
             });
             tray::create_tray(app.handle())?;
             Ok(())

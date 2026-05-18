@@ -22,7 +22,83 @@ export interface PrinterInfo {
   driverName: string;
   portName: string;
   status: 'ready' | 'paused' | 'printing' | 'offline' | 'error' | 'unknown';
+  statusFlags: string[];
+  statusMessages: string[];
+  queueJobCount: number;
 }
+
+export interface ServiceOverviewResponse {
+  service: {
+    version: string;
+    baseUrl: string;
+    host: string;
+    port: number;
+    portable: boolean;
+    singleExe: boolean;
+    webview: string;
+    platform: string;
+    startedAt: string;
+    serverTime: string;
+  };
+  printers: {
+    total: number;
+    ready: number;
+    warning: number;
+    offline: number;
+    defaultPrinter?: string;
+    abnormal: PrinterDiagnostic[];
+  };
+  printerQueue: {
+    totalJobs: number;
+    errorJobs: number;
+    pausedJobs: number;
+    printingJobs: number;
+    blockedJobs: number;
+    activeLeprintJobs: number;
+    jobs: PrinterQueueJob[];
+    readError?: string;
+  };
+  history: {
+    todayTotal: number;
+    todayCompleted: number;
+    todayFailed: number;
+    todayCancelled: number;
+    successRate: number;
+    recentFailures: PrintHistoryItem[];
+  };
+  templates: {
+    total: number;
+    structured: number;
+    html: number;
+    withPrintSettings: number;
+  };
+}
+
+export type PrinterDiagnostic = PrinterInfo;
+
+export interface PrinterQueueJob {
+  printerName: string;
+  jobId: number;
+  documentName: string;
+  status: PrinterQueueJobStatus;
+  statusFlags: string[];
+  statusMessages: string[];
+  statusText?: string;
+  totalPages: number;
+  pagesPrinted: number;
+  leprintJobId?: string;
+}
+
+export type PrinterQueueJobStatus =
+  | 'queued'
+  | 'spooling'
+  | 'printing'
+  | 'paused'
+  | 'blocked'
+  | 'error'
+  | 'completed'
+  | 'deleting'
+  | 'unknown';
 
 export interface PrinterListResponse {
   items: PrinterInfo[];

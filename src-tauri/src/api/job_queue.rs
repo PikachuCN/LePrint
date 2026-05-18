@@ -76,6 +76,15 @@ impl JobQueue {
             .cloned()
     }
 
+    pub fn list(&self) -> Vec<QueuedPrintJob> {
+        self.jobs
+            .lock()
+            .expect("打印队列锁已损坏")
+            .values()
+            .cloned()
+            .collect()
+    }
+
     pub fn request_cancel(&self, job_id: &str) -> Option<QueuedPrintJob> {
         let mut jobs = self.jobs.lock().expect("打印队列锁已损坏");
         let job = jobs.get_mut(job_id)?;

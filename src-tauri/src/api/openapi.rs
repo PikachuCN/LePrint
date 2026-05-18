@@ -89,6 +89,24 @@ fn openapi_spec() -> Value {
                     }
                 }
             },
+            "/service/overview": {
+                "get": {
+                    "tags": ["服务"],
+                    "summary": "读取服务总览与打印机诊断",
+                    "description": "聚合服务状态、打印机状态、Windows 队列、今日打印历史和模板覆盖度。打印机错误来自 Windows Winspool 状态位和队列作业状态，具体细节取决于驱动上报能力。",
+                    "security": [],
+                    "responses": {
+                        "200": {
+                            "description": "服务总览",
+                            "content": {
+                                "application/json": {
+                                    "schema": { "$ref": "#/components/schemas/ServiceOverviewResponse" }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
             "/service/url-scheme": {
                 "get": {
                     "tags": ["服务"],
@@ -789,6 +807,84 @@ fn schemas() -> Value {
                 "platform": { "type": "string" }
             }
         },
+        "ServiceOverviewResponse": {
+            "type": "object",
+            "properties": {
+                "service": { "$ref": "#/components/schemas/ServiceOverviewService" },
+                "printers": { "$ref": "#/components/schemas/ServiceOverviewPrinters" },
+                "printerQueue": { "$ref": "#/components/schemas/ServiceOverviewPrinterQueue" },
+                "history": { "$ref": "#/components/schemas/ServiceOverviewHistory" },
+                "templates": { "$ref": "#/components/schemas/ServiceOverviewTemplates" }
+            }
+        },
+        "ServiceOverviewService": {
+            "type": "object",
+            "properties": {
+                "version": { "type": "string" },
+                "baseUrl": { "type": "string" },
+                "host": { "type": "string" },
+                "port": { "type": "integer" },
+                "portable": { "type": "boolean" },
+                "singleExe": { "type": "boolean" },
+                "webview": { "type": "string" },
+                "platform": { "type": "string" },
+                "startedAt": { "type": "string", "format": "date-time" },
+                "serverTime": { "type": "string", "format": "date-time" }
+            }
+        },
+        "ServiceOverviewPrinters": {
+            "type": "object",
+            "properties": {
+                "total": { "type": "integer" },
+                "ready": { "type": "integer" },
+                "warning": { "type": "integer" },
+                "offline": { "type": "integer" },
+                "defaultPrinter": { "type": ["string", "null"] },
+                "abnormal": {
+                    "type": "array",
+                    "items": { "$ref": "#/components/schemas/PrinterInfo" }
+                }
+            }
+        },
+        "ServiceOverviewPrinterQueue": {
+            "type": "object",
+            "properties": {
+                "totalJobs": { "type": "integer" },
+                "errorJobs": { "type": "integer" },
+                "pausedJobs": { "type": "integer" },
+                "printingJobs": { "type": "integer" },
+                "blockedJobs": { "type": "integer" },
+                "activeLeprintJobs": { "type": "integer" },
+                "jobs": {
+                    "type": "array",
+                    "items": { "$ref": "#/components/schemas/PrinterQueueJob" }
+                },
+                "readError": { "type": ["string", "null"] }
+            }
+        },
+        "ServiceOverviewHistory": {
+            "type": "object",
+            "properties": {
+                "todayTotal": { "type": "integer" },
+                "todayCompleted": { "type": "integer" },
+                "todayFailed": { "type": "integer" },
+                "todayCancelled": { "type": "integer" },
+                "successRate": { "type": "number" },
+                "recentFailures": {
+                    "type": "array",
+                    "items": { "$ref": "#/components/schemas/PrintHistoryItem" }
+                }
+            }
+        },
+        "ServiceOverviewTemplates": {
+            "type": "object",
+            "properties": {
+                "total": { "type": "integer" },
+                "structured": { "type": "integer" },
+                "html": { "type": "integer" },
+                "withPrintSettings": { "type": "integer" }
+            }
+        },
         "UrlSchemeStatus": {
             "type": "object",
             "properties": {
@@ -818,12 +914,34 @@ fn schemas() -> Value {
                 "isDefault": { "type": "boolean" },
                 "driverName": { "type": "string" },
                 "portName": { "type": "string" },
-                "status": { "$ref": "#/components/schemas/PrinterStatus" }
+                "status": { "$ref": "#/components/schemas/PrinterStatus" },
+                "statusFlags": { "type": "array", "items": { "type": "string" } },
+                "statusMessages": { "type": "array", "items": { "type": "string" } },
+                "queueJobCount": { "type": "integer" }
             }
         },
         "PrinterStatus": {
             "type": "string",
             "enum": ["ready", "paused", "printing", "offline", "error", "unknown"]
+        },
+        "PrinterQueueJob": {
+            "type": "object",
+            "properties": {
+                "printerName": { "type": "string" },
+                "jobId": { "type": "integer" },
+                "documentName": { "type": "string" },
+                "status": { "$ref": "#/components/schemas/PrinterQueueJobStatus" },
+                "statusFlags": { "type": "array", "items": { "type": "string" } },
+                "statusMessages": { "type": "array", "items": { "type": "string" } },
+                "statusText": { "type": ["string", "null"] },
+                "totalPages": { "type": "integer" },
+                "pagesPrinted": { "type": "integer" },
+                "leprintJobId": { "type": ["string", "null"] }
+            }
+        },
+        "PrinterQueueJobStatus": {
+            "type": "string",
+            "enum": ["queued", "spooling", "printing", "paused", "blocked", "error", "completed", "deleting", "unknown"]
         },
         "ClearPrinterQueueResponse": {
             "type": "object",
